@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from PIL import ImageDraw, ImageFont, Image
 from IPython.display import display
-from .core import FONT, process, request
+from .core import process, request
 from .cli import doctor
 
 
@@ -40,7 +40,8 @@ def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upsc
         elif stage == "detect":
             overlay = image.convert("RGBA")
             draw = ImageDraw.Draw(overlay,"RGBA")
-            font = ImageFont.truetype(FONT, max(14,image.width//55))
+            font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                                      max(14,image.width//55))
             boxes = info.get("bubbles",[])+info.get("texts",[])
             for i,item in enumerate(boxes,1):
                 poly = item.get("polygon")

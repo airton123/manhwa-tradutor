@@ -13,3 +13,6 @@ manhwa = "manhwa.cli:main"
 
 [tool.setuptools]
 packages = ["manhwa"]
+
+[tool.setuptools.package-data]
+manhwa = ["fonts/*.ttf", "fonts/*.txt"]

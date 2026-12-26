@@ -12,7 +12,7 @@ import requests
 from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
 from .api import ROUTES, PORTS
 
-FONT = os.getenv("MANHWA_FONT", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+FONT = os.getenv("MANHWA_FONT", str(Path(__file__).parent / "fonts" / "KomikaText-Regular.ttf"))
 
 
 def encode(im):
@@ -126,7 +126,10 @@ def analyze(im, pid, lang, target, detector="hybrid", show=quiet):
 
 
 def layout(text,w,h):
+    target = None
     for size in range(min(70,h),11,-1):
+        if target is not None and size > target:
+            continue
         font = ImageFont.truetype(FONT,size)
         lines = []
         for word in text.split():
@@ -138,6 +141,10 @@ def layout(text,w,h):
         bounds = ImageDraw.Draw(Image.new("L",(1,1))).multiline_textbbox(
             (0,0),block,font=font,align="center",stroke_width=1)
         if block and bounds[2]-bounds[0]<=w-4 and bounds[3]-bounds[1]<=h-4:
+            if target is None:
+                target = max(12, round(size * 0.8))
+                if size > target:
+                    continue
             return block,font,((w-bounds[2]-bounds[0])//2,(h-bounds[3]-bounds[1])//2)
 
 
