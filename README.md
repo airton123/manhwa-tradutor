@@ -49,6 +49,29 @@ Os diálogos usam Komika Text Regular. A diagramação reserva uma margem de lei
 - `output/` recebe o livro por padrão. Se o OCR vier vazio ou faltar tradução, espaço ou máscara, confira `revisao.json` e o arquivo `.preview.cbz`. Código de saída 3 indica revisão pendente.
 - `.services/` guarda logs de cada processo. Depois de mudar chaves, pare e reinicie os serviços.
 
+## Retomar e corrigir um capítulo
+
+No Colab, use as células opcionais 5A a 5C. Se estiver com o notebook antigo aberto, atualize apenas o código na pasta do clone com `!git pull --ff-only` e use a CLI. Não reinicie a sessão se os arquivos estiverem apenas em `/content`.
+
+```bash
+manhwa jobs
+manhwa jobs jobs/123 --page 15
+manhwa retry jobs/123 --region p0015-t3 --text "Espere por mim!"
+manhwa retry jobs/123 --region p0015-t3
+manhwa retry jobs/123 --page 15
+manhwa resume jobs/123
+manhwa resume jobs/123 --from-stage translate
+manhwa render jobs/123
+manhwa render jobs/123 --translations correcoes.json
+```
+
+Os exemplos são alternativas. Substitua `jobs/123` pela pasta real. As páginas começam em 1. Cada operação cria um CBZ com nome exclusivo na pasta do trabalho ou no caminho novo indicado por `--output`. O CBZ anterior fica intacto. Os JSON e PNG de trabalho são atualizados no local. O histórico guarda cópias de `capitulo.json` e `traducao.saida.json` anteriores à operação.
+
+- **Correção manual.** Passe a frase pronta com `--text` para dispensar o Gemma. Para várias falas, use `render --translations correcoes.json` com um objeto como `{"p0015-t3":"Espere por mim!"}`. Também é possível editar `traducao` em `capitulo.json` e usar `render` com `--region` ou `--page`.
+- **Nova tradução.** Sem `--text`, `retry` traduz apenas a fala ou página selecionada. `resume --from-stage translate` refaz todas as traduções e pode substituir correções manuais. Chamadas ao OpenRouter podem gerar custos.
+- **Retomada.** Use `resume` sem opções após uma interrupção. A análise salva cada página completa e a tradução salva lotes de até 100 falas. Uma etapa interrompida pode repetir o lote ou página em andamento. Se a análise ainda estiver incompleta, mantenha a entrada original ou indique sua nova localização com `--input`. O programa confere o conteúdo antes de continuar. Preserve a pasta inteira em armazenamento persistente para sobreviver ao encerramento do Colab.
+- **Renderização.** `render` recompõe o livro a partir das traduções atuais. Os novos trabalhos guardam os recortes limpos em `fundos/` e as páginas sem traduções em `p0001-clean.png` e equivalentes. O cache dos recortes é reutilizado quando imagem e máscara coincidem. Se faltar um fundo, o Ideogram será necessário para criá-lo. Em capítulos antigos já analisados, prefira selecionar apenas as falas com problemas. Regiões sobrepostas são redesenhadas juntas. Um trabalho antigo interrompido antes de concluir a análise não possui informações suficientes para retomá-la automaticamente.
+
 ## Componentes
 
 | Porta local | Módulo | Operação |
@@ -62,4 +85,4 @@ As APIs escutam em 127.0.0.1. Os contratos de entrada do MVP usam PNG em base64.
 
 ## Limites atuais
 
-O diagnóstico rápido verifica processos, presença da chave, GPU, fonte e caminho da entrada. A célula 4 exercita a inferência. A compatibilidade das dependências e a qualidade da limpeza precisam ser verificadas no Colab. As máscaras usam polígonos de linhas do OCR, que podem incluir fundo. Confira a arte antes de distribuir o resultado. A tradução usa lotes de até 100 falas. A retomada automática e o Gemma local continuam planejados.
+O diagnóstico rápido verifica processos, presença da chave, GPU, fonte e caminho da entrada. A célula 4 exercita a inferência. A compatibilidade das dependências e a qualidade da limpeza precisam ser verificadas no Colab. As máscaras usam polígonos de linhas do OCR, que podem incluir fundo. Confira a arte antes de distribuir o resultado. O Gemma local continua planejado.

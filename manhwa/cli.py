@@ -79,6 +79,27 @@ def main():
     sub.add_parser("doctor").add_argument("--input",type=Path)
     sub.add_parser("update")
     sub.add_parser("warmup")
+    listing=sub.add_parser("jobs")
+    listing.add_argument("path",type=Path,nargs="?",default=Path("jobs"))
+    listing.add_argument("--page",type=int)
+    for action in ("resume","retry","render"):
+        command = sub.add_parser(action)
+        command.add_argument("job",type=Path,help="Pasta que contém capitulo.json")
+        command.add_argument("--output",type=Path)
+        command.add_argument("--debug",action="store_true")
+        command.set_defaults(page=None, region=None, input=None, text=None, translations=None,
+                             from_stage={"resume":"auto","retry":"translate","render":"render"}[action])
+        if action=="resume":
+            command.add_argument("--input",type=Path,help="ZIP ou imagem original movida")
+            command.add_argument("--from-stage",choices=["auto","translate","render"],default="auto")
+        else:
+            scope=command.add_mutually_exclusive_group(required=action=="retry")
+            scope.add_argument("--page",type=int,help="Número da página, a partir de 1")
+            scope.add_argument("--region",help="ID da fala, por exemplo p0015-t3")
+            if action=="retry":
+                command.add_argument("--text",help="Tradução manual para --region")
+            else:
+                command.add_argument("--translations",type=Path,help="JSON com ID e tradução")
     t=sub.add_parser("translate")
     t.add_argument("input",type=Path)
     t.add_argument("--from",dest="lang",default="en")
@@ -90,6 +111,20 @@ def main():
     t.add_argument("--output",type=Path)
     t.add_argument("--debug",action="store_true")
     args=parser.parse_args()
+    if args.cmd=="jobs":
+        from .jobs import list_jobs
+        try:
+            return list_jobs(args.path,args.page)
+        except (ValueError,OSError) as exc:
+            parser.error(str(exc))
+    if args.cmd in ("resume","retry","render"):
+        from .jobs import recover
+        logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
+                            format="%(asctime)s %(levelname)s %(message)s")
+        try:
+            return recover(args)
+        except (ValueError, OSError, RuntimeError) as exc:
+            parser.error(str(exc))
     if args.cmd=="services":
         return services(args.action)
     if args.cmd=="warmup":

@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import time
+import hashlib
 import zipfile
 from pathlib import Path
 
@@ -155,7 +156,14 @@ def layout(text,w,h):
             return block,font,((w-bounds[2]-bounds[0])//2,(h-bounds[3]-bounds[1])//2)
 
 
-def render(im,a,show=quiet):
+def save_image(path, im):
+    tmp = path.with_suffix(".tmp")
+    im.save(tmp,format="PNG")
+    tmp.replace(path)
+
+
+def clean_region(im,a,job,show=quiet):
+    """Retorna fundo e layout separados. A tradução não faz parte da chave do fundo."""
     x,y,r,b = a["bbox"]
     fitted = layout(a["traducao"],r-x,b-y)
     polys = a["ocr"].get("polygons")
@@ -177,79 +185,75 @@ def render(im,a,show=quiet):
     if not mask.getbbox():
         a["pendencia"]="Máscara vazia"
         return
+    cache = job/"fundos"
+    cache.mkdir(exist_ok=True)
+    digest = hashlib.sha256(b"ideogram-v1" + str((crop.size,inside)).encode() +
+                            crop.tobytes() + mask.tobytes()).hexdigest()
+    cached = cache/(digest+".png")
+    if cached.exists():
+        with Image.open(cached) as saved:
+            if saved.size == (r-x,b-y):
+                logging.info("%s · reutilizando fundo",a["id"])
+                return saved.convert("RGB"), fitted
     result = request("inpaint", image=encode(crop),mask=encode(mask),id=a["id"])
     clean = Image.open(io.BytesIO(base64.b64decode(result["image"]))).convert("RGB")
     if clean.size != crop.size:
         raise ValueError("Inpaint alterou as dimensões")
-    im.paste(clean,box,mask)
+    patch = Image.composite(clean,crop,mask).crop(inside)
+    save_image(cached,patch)
     show("inpaint",clean,(crop,mask,result.get("model_size")))
+    return patch, fitted
+
+
+def draw_translation(im,a,fitted):
+    x,y = a["bbox"][:2]
     block,font,(dx,dy)=fitted
     ImageDraw.Draw(im).multiline_text((x+dx,y+dy),block,font=font,align="center",
                                       fill="black",stroke_fill="white",stroke_width=1)
 
 
+def fingerprint(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda:stream.read(1024*1024),b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def process(args,show=quiet):
+    from .jobs import finish
     start = time.monotonic()
     job = args.work_dir
     job.mkdir(parents=True,exist_ok=True)
-    chapter = dict(schema_version="1.0",origem=args.lang,destino=args.target,paginas=[],
-                   detector=args.detector,upscale=args.upscale)
-    for i,(name,src) in enumerate(pages(args.input),1):
+    chapter = dict(schema_version="1.1",origem=args.lang,destino=args.target,paginas=[],
+                   detector=args.detector,upscale=args.upscale,largura=args.width,
+                   entrada=str(args.input.resolve()),sha256=fingerprint(args.input),analisando=True)
+    save(job/"capitulo.json",chapter)
+    analyze_pages(job,chapter,args.input,show)
+    return finish(job,chapter,args.output,show=show,start=start)
+
+
+def analyze_pages(job,chapter,path,show=quiet):
+    width = chapter["largura"]
+    for i,(name,src) in enumerate(pages(path),1):
+        if i <= len(chapter["paginas"]):
+            continue
         pid=f"p{i:04}"
         logging.info("Página %s %s",pid,name)
         im=ImageOps.exif_transpose(src).convert("RGB")
         size=im.size
-        if args.upscale=="realesrgan" and im.width < args.width:
+        if chapter["upscale"]=="realesrgan" and im.width < width:
             enhanced=request("upscale",image=encode(im))
             im=Image.open(io.BytesIO(base64.b64decode(enhanced["image"]))).convert("RGB")
-        im=im.resize((args.width,max(1,round(im.height*args.width/im.width))),Image.Resampling.LANCZOS)
+        im=im.resize((width,max(1,round(im.height*width/im.width))),Image.Resampling.LANCZOS)
         show("normalize",im,size)
-        im.save(job/f"{pid}.png")
-        page=analyze(im,pid,args.lang,args.target,args.detector,show)
+        save_image(job/f"{pid}.png",im)
+        page=analyze(im,pid,chapter["origem"],chapter["destino"],chapter["detector"],show)
         page.update(original_px=size,arquivo=name)
         chapter["paginas"].append(page)
         save(job/"capitulo.json",chapter)
     texts=[a for p in chapter["paginas"] for a in p["textos"]]
     save(job/"baloes.json",[b for p in chapter["paginas"] for b in p["baloes"]])
     save(job/"textos.json",texts)
-    items=[dict(id=a["id"],text=a["texto_para_traducao"]) for a in texts if a["texto_para_traducao"]]
-    save(job/"traducao.entrada.json",items)
-    translations={}
-    for i in range(0,len(items),100):
-        batch=items[i:i+100]
-        rows=request("translate",lang=args.lang,target=args.target,items=batch)["items"]
-        if len(rows)!=len(batch) or {r["id"] for r in rows}!={r["id"] for r in batch}:
-            raise ValueError("IDs de tradução inválidos")
-        translations.update({r["id"]:r["translation"].strip() for r in rows})
-        show("translate",None,(batch,rows))
-    save(job/"traducao.saida.json",translations)
-    for a in texts:
-        a["traducao"]=translations.get(a["id"],"")
-        if not a["traducao"]:
-            a.setdefault("pendencia","Tradução vazia")
+    chapter["analisando"]=False
     save(job/"capitulo.json",chapter)
-    outputs=[]
-    for p in chapter["paginas"]:
-        im=Image.open(job/(p["id"]+".png")).convert("RGB")
-        for a in p["textos"]:
-            if "pendencia" not in a:
-                render(im,a,show)
-        show("final",im,p["textos"])
-        outputs.append(job/(p["id"]+"-final.png"))
-        im.save(outputs[-1])
-        save(job/"capitulo.json",chapter)
-    pending=[a for a in texts if "pendencia" in a]
-    save(job/"revisao.json",pending)
-    save(job/"avisos.json",[a for a in texts if "aviso" in a])
-    dest=args.output
-    if pending:
-        dest=dest.with_suffix(".preview.cbz")
-    dest.parent.mkdir(parents=True,exist_ok=True)
-    temp = dest.with_suffix(".cbz.partial")
-    with temp.open("xb") as stream:
-        with zipfile.ZipFile(stream,"w") as book:
-            for i,path in enumerate(outputs,1):
-                book.write(path,f"{i:04}.png")
-    temp.rename(dest)
-    logging.info("%s | pendências=%d | total=%.1fs",dest,len(pending),time.monotonic()-start)
-    return 3 if pending else 0
