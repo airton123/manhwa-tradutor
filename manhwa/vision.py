@@ -42,7 +42,8 @@ def detect(data):
 @lru_cache(maxsize=1)
 def reader(lang):
     from paddleocr import PaddleOCR
-    return PaddleOCR(lang={"ko":"korean","ja":"japan","zh":"ch"}.get(lang,lang),device="cpu",use_doc_orientation_classify=False,
+    return PaddleOCR(lang={"ko":"korean","ja":"japan","zh":"ch"}.get(lang,lang),device="cpu",
+                     enable_mkldnn=False, use_doc_orientation_classify=False,
                      use_doc_unwarping=False,use_textline_orientation=False)
 
 
