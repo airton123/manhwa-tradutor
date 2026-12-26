@@ -1,0 +1,103 @@
+"""Diagnóstico visual de uma página real, exibido no próprio Colab."""
+import time
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from PIL import ImageDraw, ImageFont, Image
+from IPython.display import display
+from .core import FONT, process, request
+from .cli import doctor
+
+
+def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upscale="lanczos"):
+    path = Path(path)
+    if path.suffix.lower() not in {".png",".jpg",".jpeg",".webp"}:
+        raise ValueError("Escolha uma imagem individual para o teste.")
+    if not doctor(path):
+        raise RuntimeError("Corrija os itens em FALHA antes de testar.")
+    root = Path(tempfile.mkdtemp(prefix="manhwa-preview-"))
+    print("Arquivos do teste:", root)
+    print("O teste envia imagens e texto ao OpenRouter e pode gerar cobrança.")
+    print("Ideogram pronto em",request("warmup")["ms"],"ms")
+    seen = set()
+
+    def picture(image):
+        small = image.copy()
+        small.thumbnail((1000,2200), Image.Resampling.LANCZOS)
+        display(small)
+
+    def show(stage, image, info):
+        seen.add(stage)
+        if isinstance(info,dict):
+            print(f"\n{stage} · {info.get('ms',0)} ms")
+        if stage == "normalize":
+            print(f"Página {info} → {image.size}")
+            picture(image)
+        elif stage in ("detect","verify-detection"):
+            overlay = image.convert("RGBA")
+            draw = ImageDraw.Draw(overlay,"RGBA")
+            font = ImageFont.truetype(FONT, max(14,image.width//55))
+            boxes = info.get("bubbles",[])+info.get("texts",[])+info.get("missing",[])
+            for i,item in enumerate(boxes,1):
+                poly = item.get("polygon")
+                color = "#ffcc00" if stage=="verify-detection" else (
+                    "#00e2b5" if poly else "#2788ff" if item["classe"]=="bubble" else "#ff407c")
+                if poly and len(poly)>2:
+                    points = [tuple(p) for p in poly]
+                    draw.polygon(points,fill=(0,226,181,65),outline=color,width=4)
+                x,y,r,b = item["bbox"]
+                if r<=x or b<=y:
+                    continue
+                draw.rectangle((x,y,r,b),outline=color,width=3)
+                draw.text((x,y),f"{i} {item['classe']}",fill=color,font=font,
+                          stroke_width=2,stroke_fill="black")
+            if stage=="detect":
+                print(detector, "· verde YOLO · azul balão RT-DETR · rosa texto")
+                print(len(info["bubbles"]),"balões antes de unir duplicatas,",len(info["texts"]),"textos")
+            else:
+                print("Omissões propostas pelo Gemma em amarelo:",len(boxes),info.get("comments",""))
+            picture(overlay.convert("RGB"))
+        elif stage=="recognize":
+            overlay=image.copy()
+            for poly in info["polygons"]:
+                if len(poly)>=3:
+                    ImageDraw.Draw(overlay).polygon([tuple(p) for p in poly],outline="red",width=2)
+            picture(overlay)
+            print("OCR:",info["text"],"· confiança",round(info["confidence"],3))
+        elif stage=="verify-ocr":
+            print(info["status"],info["text"],info.get("reason",""))
+            picture(image)
+        elif stage=="translate":
+            print("\nTradução",lang,"→",target)
+            src,rows=info
+            original={item["id"]:item["text"] for item in src}
+            for row in rows:
+                print(row["id"],original[row["id"]],"→",row["translation"])
+        elif stage=="inpaint":
+            crop,mask,size=info
+            print("\nInpaint · original, máscara, fundo limpo · entrada do modelo",size)
+            strip=Image.new("RGB",(3*crop.width,crop.height))
+            for i,part in enumerate([crop,mask,image]):
+                strip.paste(part,(i*crop.width,0))
+            picture(strip)
+        elif stage=="final":
+            print("\nResultado final")
+            picture(image)
+            for item in info:
+                if item.get("pendencia"):
+                    print(item["id"],item["pendencia"])
+
+    args = SimpleNamespace(input=path,work_dir=root/"job",output=root/"teste.cbz",
+                           detector=detector,lang=lang,target=target,width=int(width),upscale=upscale)
+    started=time.monotonic()
+    try:
+        status=process(args,show)
+    finally:
+        print("\nResumo das chamadas em",round(time.monotonic()-started,1),"s")
+        for stage in ("detect","verify-detection","recognize","verify-ocr","translate","inpaint","final"):
+            print(stage,"OK" if stage in seen else "NÃO EXECUTADO")
+    if "inpaint" not in seen:
+        print("Teste incompleto. Escolha uma imagem com uma fala legível que caiba na região.")
+    elif status:
+        print("Há pendências no arquivo revisao.json.")
+    print("Livro:",next(root.glob("*.cbz")))

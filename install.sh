@@ -12,6 +12,6 @@ for service in ocr detector paint; do
   "$envdir/bin/python" -m pip install fastapi uvicorn 'pillow>=10' requests
 done
 .venv-ocr/bin/python -m pip install 'paddlepaddle>=3,<4' 'paddleocr>=3,<4'
-.venv-detector/bin/python -m pip install 'transformers>=4.48,<5' timm
+.venv-detector/bin/python -m pip install 'transformers>=4.48,<5' timm ultralytics spandrel
 .venv-paint/bin/python -m pip install 'git+https://github.com/ideogram-oss/ideogram4.6.git'
 echo "Instalado. Configure os segredos e execute manhwa services start."

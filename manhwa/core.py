@@ -68,14 +68,21 @@ def cropbox(b, im, pad):
     return [max(0,b[0]-pad),max(0,b[1]-pad),min(im.width,b[2]+pad),min(im.height,b[3]+pad)]
 
 
-def analyze(im, pid, lang, target):
+def quiet(*args):
+    pass
+
+
+def analyze(im, pid, lang, target, detector="hybrid", show=quiet):
     bubbles, texts = [], []
     for y in range(0, im.height, 1600):
         tile = im.crop((0,y,im.width,min(y+2048,im.height)))
         raw = encode(tile)
-        det = request("detect", image=raw, lang=lang)
+        det = request("detect", image=raw, lang=lang, detector=detector)
+        show("detect", tile, det)
         check = request("verify-detection", image=raw, lang=lang, target=target,
-                        bubbles=det["bubbles"], texts=det["texts"])
+                        bubbles=[{"bbox": b["bbox"]} for b in det["bubbles"]],
+                        texts=det["texts"])
+        show("verify-detection",tile,check)
         for items, kind in [(det["bubbles"],"bubble"),(det["texts"],"text_bubble"),
                             (check["missing"],"text_free")]:
             for item in items:
@@ -87,15 +94,21 @@ def analyze(im, pid, lang, target):
                     continue
                 old = next((a for a in group if overlap(a["bbox"],box) >
                             .7*min(area(a["bbox"]),area(box))),None)
-                if old and area(old["bbox"])>=area(box):
-                    continue
                 if old:
+                    previous = (bool(old.get("polygon")),area(old["bbox"]))
+                    candidate = (bool(item.get("polygon")),area(box))
+                    if previous >= candidate:
+                        continue
                     group.remove(old)
-                group.append(dict(bbox=box, classe=cls, comentarios=[check.get("comments","")]))
+                group.append(dict(bbox=box, classe=cls, comentarios=[check.get("comments","")],
+                                  polygon=[[u,v+y] for u,v in item.get("polygon",[])],
+                                  source=item.get("source","gemma" if items is check["missing"] else "rtdetr")))
         if y+tile.height == im.height:
             break
     for i,b in enumerate(bubbles):
         b["id"] = f"{pid}-b{i+1}"
+        if not any(overlap(t["bbox"],b["bbox"])>.5*area(t["bbox"]) for t in texts):
+            texts.append(dict(bbox=b["bbox"],classe="text_bubble",comentarios=["OCR do balão inteiro"]))
     texts.sort(key=lambda a:(a["bbox"][1],a["bbox"][0]))
     for i,a in enumerate(texts):
         box = a["bbox"]
@@ -105,9 +118,11 @@ def analyze(im, pid, lang, target):
         region = cropbox(box,im,12)
         raw = encode(im.crop(region))
         ocr = request("recognize", image=raw, lang=lang, id=a["id"])
+        show("recognize",im.crop(region),ocr)
         verification = request("verify-ocr", image=raw, text=ocr["text"], lang=lang,
                                target=target,id=a["id"])
         a.update(ocr=ocr,recorte=region,verificacao=verification)
+        show("verify-ocr",im.crop(region),verification)
         if verification["status"] not in ("confirmed","corrected") or not verification["text"].strip():
             a["pendencia"]="OCR incerto"
     return dict(id=pid, baloes=bubbles, textos=texts, normalizada_px=im.size)
@@ -129,7 +144,7 @@ def layout(text,w,h):
             return block,font,((w-bounds[2]-bounds[0])//2,(h-bounds[3]-bounds[1])//2)
 
 
-def render(im,a):
+def render(im,a,show=quiet):
     x,y,r,b = a["bbox"]
     fitted = layout(a["traducao"],r-x,b-y)
     polys = a["ocr"].get("polygons")
@@ -156,24 +171,30 @@ def render(im,a):
     if clean.size != crop.size:
         raise ValueError("Inpaint alterou as dimensões")
     im.paste(clean,box,mask)
+    show("inpaint",clean,(crop,mask,result.get("model_size")))
     block,font,(dx,dy)=fitted
     ImageDraw.Draw(im).multiline_text((x+dx,y+dy),block,font=font,align="center",
                                       fill="black",stroke_fill="white",stroke_width=1)
 
 
-def process(args):
+def process(args,show=quiet):
     start = time.monotonic()
     job = args.work_dir
     job.mkdir(parents=True,exist_ok=True)
-    chapter = dict(schema_version="1.0",origem=args.lang,destino=args.target,paginas=[])
+    chapter = dict(schema_version="1.0",origem=args.lang,destino=args.target,paginas=[],
+                   detector=args.detector,upscale=args.upscale)
     for i,(name,src) in enumerate(pages(args.input),1):
         pid=f"p{i:04}"
         logging.info("Página %s %s",pid,name)
         im=ImageOps.exif_transpose(src).convert("RGB")
         size=im.size
+        if args.upscale=="realesrgan" and im.width < args.width:
+            enhanced=request("upscale",image=encode(im))
+            im=Image.open(io.BytesIO(base64.b64decode(enhanced["image"]))).convert("RGB")
         im=im.resize((args.width,max(1,round(im.height*args.width/im.width))),Image.Resampling.LANCZOS)
+        show("normalize",im,size)
         im.save(job/f"{pid}.png")
-        page=analyze(im,pid,args.lang,args.target)
+        page=analyze(im,pid,args.lang,args.target,args.detector,show)
         page.update(original_px=size,arquivo=name)
         chapter["paginas"].append(page)
         save(job/"capitulo.json",chapter)
@@ -189,6 +210,7 @@ def process(args):
         if len(rows)!=len(batch) or {r["id"] for r in rows}!={r["id"] for r in batch}:
             raise ValueError("IDs de tradução inválidos")
         translations.update({r["id"]:r["translation"].strip() for r in rows})
+        show("translate",None,(batch,rows))
     save(job/"traducao.saida.json",translations)
     for a in texts:
         a["traducao"]=translations.get(a["id"],"")
@@ -200,7 +222,8 @@ def process(args):
         im=Image.open(job/(p["id"]+".png")).convert("RGB")
         for a in p["textos"]:
             if "pendencia" not in a:
-                render(im,a)
+                render(im,a,show)
+        show("final",im,p["textos"])
         outputs.append(job/(p["id"]+"-final.png"))
         im.save(outputs[-1])
         save(job/"capitulo.json",chapter)

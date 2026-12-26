@@ -76,7 +76,22 @@ def _load_pipeline(weights_repo: str = DEFAULT_WEIGHTS_REPO) -> Any:
     return _PIPELINE
 
 
-def inpaint(data: dict[str, Any]) -> dict[str, str]:
+def prepare_reference(image):
+    """Amplia recortes pequenos e completa a borda sem distorcer a arte."""
+    from math import ceil
+    import numpy as np
+    w, h = image.size
+    scale = min(2048 / max(w,h), max(1, 256 / min(w,h)))
+    w,h = (max(1,round(n*scale)) for n in image.size)
+    resized = image.resize((w,h), Image.Resampling.LANCZOS)
+    minimum = max(256, ceil(max(w,h)/5))
+    W,H = (64 * ceil(max(n,minimum)/64) for n in (w,h))
+    x,y = (W-w)//2,(H-h)//2
+    padded = np.pad(np.asarray(resized), ((y,H-h-y),(x,W-w-x),(0,0)),mode="edge")
+    return Image.fromarray(padded), (x,y,x+w,y+h)
+
+
+def inpaint(data: dict[str, Any]) -> dict[str, Any]:
     """Remove texto nas regioes brancas da mascara usando Ideogram 4.6 NF4.
 
     Entrada:
@@ -127,6 +142,7 @@ def inpaint(data: dict[str, Any]) -> dict[str, str]:
     has_alpha = original.mode in ("RGBA", "LA")
     alpha_channel = original.convert("RGBA").getchannel("A") if has_alpha else None
     original_rgb = original.convert("RGB")
+    reference, inner = prepare_reference(original_rgb)
 
     import torch
 
@@ -134,7 +150,7 @@ def inpaint(data: dict[str, Any]) -> dict[str, str]:
     with torch.inference_mode():
         results = pipeline(
             prompts=prompt,
-            reference_images=[[original_rgb]],
+            reference_images=[[reference]],
             num_steps=num_steps,
             seed=seed,
             snapback=snapback,
@@ -143,7 +159,7 @@ def inpaint(data: dict[str, Any]) -> dict[str, str]:
     if not results:
         raise RuntimeError("Ideogram 4.6 nao retornou nenhuma imagem.")
 
-    edited_rgb = results[0].convert("RGB")
+    edited_rgb = results[0].convert("RGB").resize(reference.size, Image.Resampling.LANCZOS).crop(inner)
     if edited_rgb.size != original_rgb.size:
         edited_rgb = edited_rgb.resize(original_rgb.size, Image.Resampling.LANCZOS)
 
@@ -155,4 +171,4 @@ def inpaint(data: dict[str, Any]) -> dict[str, str]:
     else:
         output_img = composited_rgb
 
-    return {"image": _encode_png_base64(output_img)}
+    return {"image": _encode_png_base64(output_img), "model_size": reference.size}

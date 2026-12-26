@@ -10,7 +10,7 @@ from pathlib import Path
 import requests
 from PIL import ImageFont
 from .api import PORTS
-from .core import process, FONT
+from .core import process, FONT, request
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -78,17 +78,25 @@ def main():
     sub.add_parser("services").add_argument("action",choices=["start","stop","status"])
     sub.add_parser("doctor").add_argument("--input",type=Path)
     sub.add_parser("update")
+    sub.add_parser("warmup")
     t=sub.add_parser("translate")
     t.add_argument("input",type=Path)
     t.add_argument("--from",dest="lang",default="en")
     t.add_argument("--to",dest="target",default="pt-BR")
     t.add_argument("--width",type=int,default=1440)
+    t.add_argument("--detector",choices=["hybrid","rtdetr","yolo"],default="hybrid")
+    t.add_argument("--upscale",choices=["lanczos","realesrgan"],default="lanczos")
     t.add_argument("--work-dir",type=Path)
     t.add_argument("--output",type=Path)
     t.add_argument("--debug",action="store_true")
     args=parser.parse_args()
     if args.cmd=="services":
         return services(args.action)
+    if args.cmd=="warmup":
+        print("Carregando Ideogram 4.6 na GPU…",flush=True)
+        result=request("warmup")
+        print(f"Ideogram carregado em {result['ms']/1000:.1f}s")
+        return 0
     if args.cmd=="update":
         if any(health(k) for k in PORTS):
             parser.error("Pare os serviços antes de atualizar.")
