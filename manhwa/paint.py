@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import base64
+import binascii
+import io
+from typing import Any
+
+from PIL import Image
+
+DEFAULT_WEIGHTS_REPO = "ideogram-ai/Ideogram-4.6-dev-nf4"
+DEFAULT_PROMPT = (
+    "Remove all text, letters, punctuation, and text outlines from the image. "
+    "Reconstruct the clean background seamlessly behind the removed letters. "
+    "Preserve the exact art style, colors, lighting, bubble borders, characters, "
+    "composition, and framing without adding any new text or objects."
+)
+DEFAULT_NUM_STEPS = 12
+DEFAULT_SEED = 42
+MASK_THRESHOLD = 127
+
+_PIPELINE: Any = None
+_LOADED_REPO: str | None = None
+
+
+def _decode_png_base64(value: Any, field_name: str) -> Image.Image:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Campo '{field_name}' deve ser uma string base64 PNG nao vazia.")
+    raw = value.strip()
+    if raw.startswith("data:"):
+        raise ValueError(f"Campo '{field_name}' deve conter apenas base64 puro, sem prefixo data URI.")
+    try:
+        payload = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError(f"Campo '{field_name}' contem base64 invalido.") from exc
+
+    try:
+        img = Image.open(io.BytesIO(payload))
+        if img.format != "PNG":
+            raise ValueError(f"Campo '{field_name}' deve ser uma imagem PNG.")
+        img.load()
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"Campo '{field_name}' nao pode ser decodificado como PNG.") from exc
+
+    return img
+
+
+def _encode_png_base64(img: Image.Image) -> str:
+    buffer = io.BytesIO()
+    img.save(buffer, format="PNG")
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def _load_pipeline(weights_repo: str = DEFAULT_WEIGHTS_REPO) -> Any:
+    global _PIPELINE, _LOADED_REPO
+
+    if _PIPELINE is not None and _LOADED_REPO == weights_repo:
+        return _PIPELINE
+
+    import torch
+    from ideogram4 import Ideogram4_6Pipeline, Ideogram4_6PipelineConfig
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA indisponivel: Ideogram 4.6 NF4 requer GPU CUDA.")
+
+    config = Ideogram4_6PipelineConfig()
+    config.weights_repo = weights_repo
+
+    _PIPELINE = Ideogram4_6Pipeline.from_pretrained(
+        config=config,
+        device="cuda",
+        dtype=torch.bfloat16,
+    )
+    _LOADED_REPO = weights_repo
+    return _PIPELINE
+
+
+def inpaint(data: dict[str, Any]) -> dict[str, str]:
+    """Remove texto nas regioes brancas da mascara usando Ideogram 4.6 NF4.
+
+    Entrada:
+        data: dict com chaves obrigatorias:
+            - "image": PNG em base64 puro (recorte com contexto)
+            - "mask": PNG em base64 puro (mascara branca sobre as letras)
+          Chaves opcionais:
+            - "prompt": instrucao de remocao de texto
+            - "num_steps": numero de passos de inferencia (padrao: 12)
+            - "seed": semente (padrao: 42)
+            - "snapback": bool (padrao: True)
+            - "weights_repo": repositorio Hugging Face (padrao: ideogram-ai/Ideogram-4.6-dev-nf4)
+
+    Retorno:
+        {"image": "<PNG limpo em base64 puro>"} com mesmo tamanho do recorte
+        e alteracoes restritas estritamente aos pixels brancos da mascara.
+    """
+    if not isinstance(data, dict):
+        raise ValueError("Entrada deve ser um dict.")
+
+    original = _decode_png_base64(data.get("image"), "image")
+    mask_img = _decode_png_base64(data.get("mask"), "mask")
+
+    if original.size != mask_img.size:
+        raise ValueError(
+            f"Dimensoes incompativeis entre 'image' {original.size} e 'mask' {mask_img.size}."
+        )
+
+    binary_mask = mask_img.convert("L").point(
+        lambda p: 255 if p > MASK_THRESHOLD else 0,
+        mode="L",
+    )
+
+    if binary_mask.getbbox() is None:
+        return {"image": _encode_png_base64(original)}
+
+    prompt = data.get("prompt") or DEFAULT_PROMPT
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError("Campo 'prompt' deve ser uma string nao vazia.")
+
+    num_steps = int(data.get("num_steps", DEFAULT_NUM_STEPS))
+    seed = data.get("seed", DEFAULT_SEED)
+    if seed is not None:
+        seed = int(seed)
+    snapback = bool(data.get("snapback", True))
+    weights_repo = data.get("weights_repo") or DEFAULT_WEIGHTS_REPO
+
+    has_alpha = original.mode in ("RGBA", "LA")
+    alpha_channel = original.convert("RGBA").getchannel("A") if has_alpha else None
+    original_rgb = original.convert("RGB")
+
+    import torch
+
+    pipeline = _load_pipeline(weights_repo)
+    with torch.inference_mode():
+        results = pipeline(
+            prompts=prompt,
+            reference_images=[[original_rgb]],
+            num_steps=num_steps,
+            seed=seed,
+            snapback=snapback,
+        )
+
+    if not results:
+        raise RuntimeError("Ideogram 4.6 nao retornou nenhuma imagem.")
+
+    edited_rgb = results[0].convert("RGB")
+    if edited_rgb.size != original_rgb.size:
+        edited_rgb = edited_rgb.resize(original_rgb.size, Image.Resampling.LANCZOS)
+
+    composited_rgb = Image.composite(edited_rgb, original_rgb, binary_mask)
+
+    if alpha_channel is not None:
+        output_img = composited_rgb.convert("RGBA")
+        output_img.putalpha(alpha_channel)
+    else:
+        output_img = composited_rgb
+
+    return {"image": _encode_png_base64(output_img)}

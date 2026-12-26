@@ -1,0 +1,11 @@
+.venv*/
+.services/
+*.egg-info/
+__pycache__/
+.env*
+jobs/
+output/
+*.cbz
+*.zip
+*.log
+.ipynb_checkpoints/
