@@ -16,8 +16,9 @@ def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upsc
     if not doctor(path):
         raise RuntimeError("Corrija os itens em FALHA antes de testar.")
     root = Path(tempfile.mkdtemp(prefix="manhwa-preview-"))
+    print("Detector:",detector,"· idioma do OCR:",lang,"→",target)
     print("Arquivos do teste:", root)
-    print("O teste envia imagens e texto ao OpenRouter e pode gerar cobrança.")
+    print("O teste envia somente textos ao OpenRouter e pode gerar cobrança.")
     print("Ideogram pronto em",request("warmup")["ms"],"ms")
     seen = set()
 
@@ -27,20 +28,23 @@ def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upsc
         display(small)
 
     def show(stage, image, info):
+        if stage=="verify-ocr" and info.get("skipped"):
+            print("OCR vazio. Revisão ortográfica ignorada. Confira o idioma de origem.")
+            return
         seen.add(stage)
         if isinstance(info,dict):
             print(f"\n{stage} · {info.get('ms',0)} ms")
         if stage == "normalize":
             print(f"Página {info} → {image.size}")
             picture(image)
-        elif stage in ("detect","verify-detection"):
+        elif stage == "detect":
             overlay = image.convert("RGBA")
             draw = ImageDraw.Draw(overlay,"RGBA")
             font = ImageFont.truetype(FONT, max(14,image.width//55))
-            boxes = info.get("bubbles",[])+info.get("texts",[])+info.get("missing",[])
+            boxes = info.get("bubbles",[])+info.get("texts",[])
             for i,item in enumerate(boxes,1):
                 poly = item.get("polygon")
-                color = "#ffcc00" if stage=="verify-detection" else (
+                color = (
                     "#00e2b5" if poly else "#2788ff" if item["classe"]=="bubble" else "#ff407c")
                 if poly and len(poly)>2:
                     points = [tuple(p) for p in poly]
@@ -51,11 +55,10 @@ def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upsc
                 draw.rectangle((x,y,r,b),outline=color,width=3)
                 draw.text((x,y),f"{i} {item['classe']}",fill=color,font=font,
                           stroke_width=2,stroke_fill="black")
-            if stage=="detect":
-                print(detector, "· verde YOLO · azul balão RT-DETR · rosa texto")
-                print(len(info["bubbles"]),"balões antes de unir duplicatas,",len(info["texts"]),"textos")
-            else:
-                print("Omissões propostas pelo Gemma em amarelo:",len(boxes),info.get("comments",""))
+            print(detector, "· verde YOLO · azul balão RT-DETR · rosa texto")
+            print(len(info["bubbles"]),"balões antes de unir duplicatas,",len(info["texts"]),"caixas de texto")
+            if detector=="yolo":
+                print("YOLO segmenta balões. O OCR lê os balões após a união das faixas.")
             picture(overlay.convert("RGB"))
         elif stage=="recognize":
             overlay=image.copy()
@@ -94,7 +97,7 @@ def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upsc
         status=process(args,show)
     finally:
         print("\nResumo das chamadas em",round(time.monotonic()-started,1),"s")
-        for stage in ("detect","verify-detection","recognize","verify-ocr","translate","inpaint","final"):
+        for stage in ("detect","recognize","verify-ocr","translate","inpaint","final"):
             print(stage,"OK" if stage in seen else "NÃO EXECUTADO")
     if "inpaint" not in seen:
         print("Teste incompleto. Escolha uma imagem com uma fala legível que caiba na região.")

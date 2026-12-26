@@ -116,5 +116,5 @@ def main():
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("urllib3").setLevel(logging.WARNING)
-    logging.info("Trabalho %s. Imagens e textos serão enviados ao OpenRouter.",args.work_dir)
+    logging.info("Trabalho %s. Somente textos serão enviados ao OpenRouter.",args.work_dir)
     return process(args)

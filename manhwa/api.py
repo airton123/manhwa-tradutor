@@ -5,7 +5,7 @@ from threading import Lock
 from fastapi import FastAPI, HTTPException
 
 ROUTES = {"detector": ["detect","upscale"], "ocr": ["recognize"], "paint": ["inpaint","warmup"],
-          "llm": ["verify-detection", "verify-ocr", "translate"]}
+          "llm": ["verify-ocr", "translate"]}
 PORTS = {name: 8101 + i for i, name in enumerate(ROUTES)}
 service = os.getenv("MANHWA_SERVICE")
 app = FastAPI()

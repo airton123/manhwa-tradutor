@@ -79,12 +79,7 @@ def analyze(im, pid, lang, target, detector="hybrid", show=quiet):
         raw = encode(tile)
         det = request("detect", image=raw, lang=lang, detector=detector)
         show("detect", tile, det)
-        check = request("verify-detection", image=raw, lang=lang, target=target,
-                        bubbles=[{"bbox": b["bbox"]} for b in det["bubbles"]],
-                        texts=det["texts"])
-        show("verify-detection",tile,check)
-        for items, kind in [(det["bubbles"],"bubble"),(det["texts"],"text_bubble"),
-                            (check["missing"],"text_free")]:
+        for items, kind in [(det["bubbles"],"bubble"),(det["texts"],"text_bubble")]:
             for item in items:
                 cls = item.get("classe",kind)
                 group = bubbles if cls == "bubble" else texts
@@ -100,9 +95,9 @@ def analyze(im, pid, lang, target, detector="hybrid", show=quiet):
                     if previous >= candidate:
                         continue
                     group.remove(old)
-                group.append(dict(bbox=box, classe=cls, comentarios=[check.get("comments","")],
+                group.append(dict(bbox=box, classe=cls, comentarios=[],
                                   polygon=[[u,v+y] for u,v in item.get("polygon",[])],
-                                  source=item.get("source","gemma" if items is check["missing"] else "rtdetr")))
+                                  source=item.get("source","rtdetr")))
         if y+tile.height == im.height:
             break
     for i,b in enumerate(bubbles):
@@ -119,8 +114,10 @@ def analyze(im, pid, lang, target, detector="hybrid", show=quiet):
         raw = encode(im.crop(region))
         ocr = request("recognize", image=raw, lang=lang, id=a["id"])
         show("recognize",im.crop(region),ocr)
-        verification = request("verify-ocr", image=raw, text=ocr["text"], lang=lang,
-                               target=target,id=a["id"])
+        if ocr["text"].strip():
+            verification = request("verify-ocr", text=ocr["text"], lang=lang, id=a["id"])
+        else:
+            verification = dict(status="uncertain",text="",reason="OCR vazio",skipped=True)
         a.update(ocr=ocr,recorte=region,verificacao=verification)
         show("verify-ocr",im.crop(region),verification)
         if verification["status"] not in ("confirmed","corrected") or not verification["text"].strip():

@@ -9,7 +9,7 @@ MVP para Google Colab com GPU. Converte uma imagem ou ZIP em CBZ para leitura ve
 3. Execute a instalação e a inicialização. Aguarde o pré-carregamento do Ideogram. Configure os seletores da célula 3. Envie uma imagem para a célula 4 e confira o resultado antes de traduzir o capítulo na célula 5.
 4. Baixe o CBZ e os dados de revisão antes de encerrar a sessão. Os arquivos em /content são temporários. Pare os serviços na última célula.
 
-A primeira execução baixa modelos. A verificação envia imagens e recortes ao OpenRouter, e a tradução envia os textos. Essas chamadas podem gerar custos. O modo debug exibe as falas no terminal.
+A primeira execução baixa modelos. A revisão ortográfica e a tradução enviam apenas texto ao OpenRouter. Essas chamadas podem gerar custos. O modo debug exibe as falas no terminal.
 
 ## Instalação manual no ambiente do Colab
 
@@ -32,13 +32,13 @@ Para atualizar, pare os serviços, execute `manhwa update`, repita `bash install
 
 ## Seletores e teste visual
 
-O modo `hybrid` combina os contornos de `midgramr/speech-bubble-seg-manhwa-v2` com as caixas do RT-DETR. O modo `yolo` procura balões e envia seus recortes ao OCR quando faltarem caixas de texto. Textos livres dependem da revisão do Gemma nesse modo. Use `rtdetr` para o detector anterior. A verificação visual continua ativa nos três modos.
+O modo `hybrid` combina os contornos de `midgramr/speech-bubble-seg-manhwa-v2` com as caixas do RT-DETR. O modo `yolo` procura balões e envia seus recortes ao OCR quando faltarem caixas de texto. Para textos fora dos balões, use `hybrid` ou `rtdetr`. Apenas os detectores locais fornecem coordenadas. Se a página estiver em coreano, selecione `ko` na origem antes de testar.
 
 Escolha a origem com `--from` (en, ko, ja, zh, es, fr, de, pt) e o destino com `--to` (pt-BR, en, es, fr, de, it). Por padrão, en → pt-BR. A troca de idioma de OCR pode exigir baixar novos pesos.
 
 O padrão `--upscale lanczos` ajusta a largura para 1440 px. Com `--upscale realesrgan`, páginas menores que a largura desejada passam primeiro pelo [Real-ESRGAN x2plus](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.1) em blocos na CPU. Essa opção pode ser lenta. O ajuste final preserva a proporção. Independentemente do modo, a API prepara cada recorte para os limites do Ideogram, retira as margens temporárias e restaura o tamanho original antes de aplicar a máscara.
 
-O teste visual usa uma imagem real e o mesmo Core da CLI. Mostra os contornos por faixa, sugestões de omissões, linhas do OCR, verificações, tradução, máscara, fundo limpo e resultado. As chamadas ao OpenRouter podem gerar custos. Se faltar texto legível ou a fala não couber, o teste indica as operações não executadas. A prévia e os JSON ficam no diretório temporário indicado na saída. Para testar outra amostra, repita apenas a célula 4. O Ideogram permanece na memória até parar o serviço ou encerrar a sessão.
+O teste visual usa uma imagem real e o mesmo Core da CLI. Mostra os contornos por faixa, linhas do OCR, revisão ortográfica, tradução, máscara, fundo limpo e resultado. As chamadas ao OpenRouter podem gerar custos. Se faltar texto legível ou a fala não couber, o teste indica as operações não executadas. A prévia e os JSON ficam no diretório temporário indicado na saída. Para testar outra amostra, repita apenas a célula 4. O Ideogram permanece na memória até parar o serviço ou encerrar a sessão.
 
 ## Arquivos e revisão
 
@@ -53,7 +53,7 @@ O teste visual usa uma imagem real e o mesmo Core da CLI. Mostra os contornos po
 | 8101 | detection, vision, upscale | YOLO, RT-DETR-v2 e Real-ESRGAN opcional |
 | 8102 | vision | PaddleOCR em CPU |
 | 8103 | paint | Ideogram 4.6 NF4 com referência e composição por máscara |
-| 8104 | llm | OpenRouter, `google/gemma-4-26b-a4b-it`, para verificação visual, revisão do OCR e tradução |
+| 8104 | llm | OpenRouter, `google/gemma-4-26b-a4b-it`, para revisão ortográfica e tradução |
 
 As APIs escutam em 127.0.0.1. Os contratos de entrada do MVP usam PNG em base64. O Core ordena as páginas, redimensiona com Lanczos, processa faixas sobrepostas e cruza traduções por ID.
 

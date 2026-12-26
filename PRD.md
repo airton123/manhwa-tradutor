@@ -7,7 +7,7 @@ Projeto **Manhwa Tradutor** · Plataforma inicial **Google Colab com GPU** · Es
 
 O leitor fornece uma imagem ou um ZIP de páginas, executa um comando e recebe um CBZ em português brasileiro, pronto para leitura vertical. As páginas têm largura uniforme e preservam as proporções da arte. O leitor pode conferir o que o OCR leu, o que o verificador corrigiu e onde cada tradução foi aplicada.
 
-O primeiro lançamento cobre a execução individual no Colab, com quatro APIs no próprio ambiente. O Core controla a sequência, salva o progresso e gera o livro. Detector, OCR e Ideogram rodam no Colab. A quarta API encaminha as duas verificações e a tradução ao **OpenRouter** com o modelo `google/gemma-4-26b-a4b-it`. A execução local do Gemma fica para uma versão futura.
+O primeiro lançamento cobre a execução individual no Colab, com quatro APIs no próprio ambiente. O Core controla a sequência, salva o progresso e gera o livro. Detector, OCR e Ideogram rodam no Colab. A quarta API encaminha a revisão ortográfica e a tradução ao **OpenRouter** com o modelo `google/gemma-4-26b-a4b-it`. A execução local do Gemma fica para uma versão futura.
 
 **Prioridade de qualidade.** Uma fala duvidosa deve ficar identificada para revisão. O sistema nunca apaga texto sem ter uma tradução correspondente, uma região de edição segura e espaço para renderizá-la. Os originais ficam intactos.
 
@@ -55,18 +55,17 @@ Proposta de implementação em Python com FastAPI. As portas são configuráveis
 | Detector | `/v1/detect` | Página normalizada ou faixa com origem global | Balões, máscaras, caixas de texto, classe e confiança |
 | OCR | `/v1/recognize` | Recortes identificados, idioma e deslocamentos | Texto bruto, linhas, polígonos e confiança por ID |
 | Inpaint | `/v1/inpaint` | Recorte com contexto, máscara de letras, parâmetros e semente | Recorte limpo, dimensões e referência ao arquivo |
-| LLM | `/v1/verify-detection` | Imagem completa, faixas em alta resolução e detecções numeradas | Omissões com posição proposta, duplicatas, associações incorretas e dúvidas |
-| LLM | `/v1/verify-ocr` | Recorte original, contexto visual, idioma e leitura bruta | Veredito, transcrição sugerida no idioma original e motivo |
+| LLM | `/v1/verify-ocr` | Idioma e leitura bruta | Correção ortográfica, estado e motivo |
 | LLM | `/v1/translate` | JSON ordenado do capítulo, par de idiomas e glossário | Lista de IDs com traduções e observações |
 
 **Contrato comum.** HTTP com JSON UTF-8, `schema_version`, `job_id`, `request_id`, etapa e referências relativas ao diretório do trabalho. Rejeitar caminhos externos. Responder com versão do modelo, duração em ms e resultado ou erro estruturado com código, mensagem e indicação de nova tentativa. Disponibilizar `GET /health` para processo e `GET /ready` para capacidade de inferência. Distinguir modelo descarregado de serviço indisponível.
 
 ### 3.1 Gemma via OpenRouter na primeira versão
 
-A API de LLM na porta 8104 concentra a integração com o [Gemma 4 26B A4B IT no OpenRouter](https://openrouter.ai/google/gemma-4-26b-a4b-it). O Core usa as mesmas três rotas da tabela em todas as versões.
+A API de LLM na porta 8104 concentra a integração com o [Gemma 4 26B A4B IT no OpenRouter](https://openrouter.ai/google/gemma-4-26b-a4b-it). O Core usa as mesmas duas rotas da tabela em todas as versões.
 
 - **Configuração.** Usar `LLM_PROVIDER=openrouter` e `LLM_MODEL=google/gemma-4-26b-a4b-it`. Ler `OPENROUTER_API_KEY` dos segredos do Colab e disponibilizá-la apenas ao processo de LLM. Nunca gravar a chave em arquivos do trabalho, logs ou notebook.
-- **Dados enviados.** Antes do processamento, informar no terminal que a verificação de detecção envia imagens de página e marcações ao OpenRouter e ao provedor de inferência. A conferência do OCR envia recortes, contexto visual necessário e leituras. A tradução envia somente o JSON textual com IDs, contexto e glossário. Não enviar o ZIP, caminhos locais ou credenciais do ambiente.
+- **Dados enviados.** O OpenRouter recebe apenas o texto do OCR e o idioma para revisão. Na tradução recebe os textos, IDs e idiomas. Imagens e coordenadas permanecem no ambiente local.
 - **Falhas e custos.** Validar o JSON retornado em cada operação. Em caso de chave inválida, saldo insuficiente ou modelo indisponível, salvar progresso e informar a causa. Para limite temporário ou falha de rede, realizar até duas novas tentativas com espera progressiva. Não trocar de modelo automaticamente. Registrar modelo, latência, tentativas, tokens e custo quando informado, por operação e por capítulo.
 - **Migração futura.** Implementar `LLM_PROVIDER=local` atrás das mesmas rotas e contratos JSON. Validar equivalência com as mesmas amostras de imagem e texto. Nesse modo, dispensar a chave do OpenRouter e testar que nenhuma inferência sai da sessão.
 
@@ -87,11 +86,11 @@ Na primeira versão, o Gemma não ocupa VRAM no Colab. O Core agrupa páginas po
 
 O detector segmenta o contorno de cada balão e localiza separadamente texto interno e texto livre. Aceitar balões vazios, vários textos no mesmo balão e narração fora de balões. Ordenar de cima para baixo e usar a direção do idioma de origem para desempatar elementos na mesma linha.
 
-O Gemma recebe a arte sem marcações e uma cópia anotada. Para procurar omissões, examina também áreas sem detecção. O Core valida limites e repete a detecção nas regiões sugeridas. Unir duplicatas sem perder o histórico. Encaminhar regiões não confirmadas à revisão. Uma página sem falas também passa por essa conferência.
+Apenas YOLO e RT-DETR fornecem coordenadas. O Core combina as faixas e elimina duplicatas localmente. No modo YOLO, o OCR lê cada balão inteiro. Para texto externo, selecionar o modo híbrido ou RT-DETR.
 
 ### 4.3 Reconhecer e verificar o texto
 
-Executar OCR nos recortes com margem. Guardar o texto bruto antes de qualquer correção. O Gemma compara cada leitura com a imagem, preservando pontuação, nomes e idioma. Classificar como `confirmed`, `corrected` ou `uncertain`. Em caso de divergência, registrar a leitura proposta e a justificativa. Para baixa legibilidade, tentar outra escala ou contraste e repetir a verificação. Persistindo a dúvida, guardar a hipótese separada e pedir revisão sem inventar uma fala definitiva.
+Guardar a leitura bruta e enviar ao Gemma somente o texto não vazio e o idioma para correção ortográfica. Preservar nomes, sentido e pontuação. Classificar como `confirmed`, `corrected` ou `uncertain`. Leituras vazias não passam pelo Gemma e ficam pendentes.
 
 ### 4.4 Traduzir com contexto
 
@@ -127,7 +126,7 @@ Exemplo reduzido de `capitulo.json`. Os arquivos de balões e textos guardam as 
       "id": "p001-b01",
       "bbox": [100, 200, 560, 480],
       "mascara": "masks/p001-b01.png",
-      "comentarios": ["Contorno confirmado na verificação visual."]
+      "comentarios": ["Contorno do detector local."]
     }],
     "textos": [{
       "id": "p001-t01",
@@ -172,7 +171,7 @@ A primeira entrega técnica deve ser uma prova de viabilidade em uma sessão lim
 | Mesmo notebook, células 20–25, e `server/kindle/bubble_detector.py` | Detector `ogkalu/comic-text-and-bubble-detector` em ONNX INT8 no notebook e RT-DETR-v2 no legado | Comparar as duas execuções em páginas iguais. Associar texto interno ao contorno YOLO por sobreposição. Medir cobertura de texto livre e registrar se ONNX usou CPU ou GPU. |
 | `manhwa_ocr_api.ipynb` e `server/webtoon/ocr.py` | PaddleOCR, PaddlePaddle GPU 3.3.0 via cu118, instalação de PyTorch cu118, rota Flask `/translate` e utilitários de realce no legado | Isolar o OCR. Não repetir a remoção global do PyTorch do notebook. Testar uma combinação de pacotes compatível com o runtime real. Extrair reconhecimento sem tradução, Gemini ou túnel Cloudflared. |
 | `manhwa_seg.ipynb`, células 8–14 | Ideogram 4.6 com `ideogram-ai/Ideogram-4.6-dev-nf4`, CUDA, bfloat16 e exemplo de imagem de referência | Verificar suporte de hardware, acesso aos pesos e edição localizada. O exemplo de referência sozinho não comprova inpaint com máscara. |
-| Gemma 4 via OpenRouter | Modelo multimodal `google/gemma-4-26b-a4b-it` | Testar as duas verificações visuais e a tradução textual por API. Medir latência e consumo por etapa. |
+| Gemma 4 via OpenRouter | Modelo multimodal `google/gemma-4-26b-a4b-it` | Testar a revisão ortográfica e a tradução textual por API. Medir latência e consumo por etapa. |
 | `server/kindle/text_renderer.py`, `server/webtoon/processor.py` e `server/translate_cbz.py` | Referências locais para renderização, agrupamento e tratamento de capítulos | Reaproveitar rotinas após testes de coordenadas, Unicode e ordem das páginas. Manter o projeto antigo independente. |
 
 **Condição para aprovar o Ideogram.** Verificar primeiro se a versão instalada aceita máscara diretamente. Se aceitar só imagem de referência, experimentar a geração do recorte limpo com composição local limitada pela máscara. Aprovar essa abordagem somente se a arte ficar alinhada, as letras sumirem e o exterior da máscara permanecer idêntico. Se falhar, registrar bloqueio de integração. Não trocar o modelo silenciosamente.
@@ -187,9 +186,9 @@ O comando `manhwa doctor` apresenta cada item como `OK`, `AVISO` ou `FALHA`, jun
 - [ ] Python, ambientes isolados, dependências, driver, GPU, VRAM e precisão de cálculo suportada.
 - [ ] Portas locais, saúde das quatro APIs, versão de contrato, pesos locais acessíveis e par de idiomas disponível.
 - [ ] Fonte com acentos de português, máscaras válidas e geração de ZIP funcional.
-- [ ] Conferir presença da chave, conectividade e modelo configurado. No diagnóstico completo, avisar sobre possível cobrança e testar as três operações do OpenRouter com dados de exemplo.
+- [ ] Conferir presença da chave, conectividade e modelo configurado. No diagnóstico completo, avisar sobre possível cobrança e testar as duas operações do OpenRouter com dados de exemplo.
 - [ ] Em modo completo, carregar cada modelo local na sequência real e medir tempo e pico de memória.
-- [ ] Em modo completo, usar amostra conhecida com uma detecção omitida e um erro de OCR proposital. Confirmar recuperação, tradução, limpeza, renderização e leitura do CBZ.
+- [ ] Em modo completo, conferir detecção local, revisão ortográfica, tradução, limpeza e renderização com uma imagem de referência.
 
 Por padrão, o terminal mostra progresso, página, etapa e tempo. Com `--debug`, mostrar também IDs, caixas, confiança, OCR original, decisões dos verificadores, tradução, tentativas e erros. Registrar eventos em JSONL e resumo por etapa, separando carga, inferência, espera e tempo total de relógio. Omitir credenciais e conteúdo binário. Os textos no modo debug devem permanecer locais.
 
@@ -197,7 +196,6 @@ Exemplo ilustrativo, sem medições reais.
 
 ```text
 DEBUG job=capitulo-001 page=p001 stage=detect bubbles=1 texts=1 ms=320
-DEBUG page=p001 stage=verify_detection missing=0 duplicates=0 ms=1450
 DEBUG id=p001-t01 stage=ocr raw="Walt!" confidence=0.78 ms=95
 DEBUG id=p001-t01 stage=verify_ocr status=corrected text="Wait!" ms=870
 DEBUG id=p001-t01 stage=translate target=pt-BR text="Espere!" ms=530
@@ -224,18 +222,18 @@ Manter o código em repositório próprio. O notebook deve permitir atualizar um
 | Imagem única sem fala | CBZ válido com uma página normalizada, sem alterações de conteúdo ou chamadas desnecessárias de limpeza. |
 | Balão cortado pelo limite de duas faixas | Uma única fala completa, sem duplicação ou deslocamento na composição. |
 | Balão vazio, duas falas no mesmo balão e narração livre | Relações corretas no JSON e nenhuma tradução inventada para o balão vazio. |
-| Detector omite uma fala e OCR troca uma letra | Verificador recupera ou sinaliza a omissão. Leitura original e proposta permanecem auditáveis. Uma dúvida não resolvida impede a publicação final. |
+| OCR troca uma letra | Leitura e correção ficam registradas. O Gemma não recebe nem altera coordenadas. |
 | Chave ausente ou falha do OpenRouter | Diagnóstico sem exposição da chave. Preservar o progresso e permitir retomada sem exigir pesos locais do Gemma. |
 | Gemma devolve itens embaralhados, repetidos ou ausentes | Ordem não afeta coordenadas. Itens inválidos bloqueiam a edição das regiões afetadas. |
 | Fundo ilustrado e fala longa com “ação”, “você” e “amanhã” | Zero pixels modificados fora da máscara na limpeza, acentos completos e nenhum glifo cortado na renderização. |
 | API indisponível, GPU insuficiente ou sessão interrompida | Diagnóstico identifica a etapa. Retomada a partir de arquivos persistidos não duplica páginas nem refaz etapas válidas. |
 | Atualização com alterações locais | Atualização interrompida sem perda de arquivos. Em cópia limpa, revisão e resultado do diagnóstico ficam registrados. |
 
-Para homologar, montar um conjunto anotado com balões claros, escuros, irregulares, texto livre e páginas longas. Comparar precisão e cobertura antes e depois do verificador, taxa de erro de caracteres antes e depois da correção, falas pendentes, tempo por página e pico de VRAM. Revisar manualmente naturalidade do PT-BR e preservação da arte. Definir metas de desempenho por GPU após a primeira medição.
+Para homologar, montar um conjunto anotado com balões claros, escuros, irregulares, texto livre e páginas longas. Comparar precisão e cobertura dos detectores locais, taxa de erro de caracteres antes e depois da correção, falas pendentes, tempo por página e pico de VRAM. Revisar manualmente naturalidade do PT-BR e preservação da arte. Definir metas de desempenho por GPU após a primeira medição.
 
 ## 10. Ordem de implementação
 
-1. **Viabilidade no Colab.** Validar os pesos locais, testar visão do Gemma via OpenRouter, edição do Ideogram e convivência dos ambientes. Entregar matriz de versões e consumo medido.
+1. **Viabilidade no Colab.** Validar os pesos locais, testar revisão do Gemma via OpenRouter, edição do Ideogram e convivência dos ambientes. Entregar matriz de versões e consumo medido.
 2. **Primeira página completa.** Integrar Core, quatro APIs, JSON, diagnóstico e renderização. Produzir um CBZ de uma página e conferir visualmente.
 3. **Capítulo completo.** Implementar ZIP, normalização, faixas, tradução contextual, revisão e retomada. Executar os cenários de aceite.
 4. **Distribuição.** Publicar notebook de instalação, comandos de atualização e testes para uma segunda sessão limpa do Colab.
