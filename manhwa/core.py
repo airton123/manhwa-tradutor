@@ -118,10 +118,17 @@ def analyze(im, pid, lang, target, detector="hybrid", show=quiet):
             verification = request("verify-ocr", text=ocr["text"], lang=lang, id=a["id"])
         else:
             verification = dict(status="uncertain",text="",reason="OCR vazio",skipped=True)
-        a.update(ocr=ocr,recorte=region,verificacao=verification)
-        show("verify-ocr",im.crop(region),verification)
-        if verification["status"] not in ("confirmed","corrected") or not verification["text"].strip():
-            a["pendencia"]="OCR incerto"
+        original = ocr["text"].strip()
+        revised = verification["text"].strip()
+        chosen = revised or original
+        if not chosen:
+            a["pendencia"]="OCR vazio"
+        elif verification["status"] == "uncertain" or not revised:
+            source = "correção parcial" if chosen != original else "OCR original"
+            a["aviso"] = f"Revisão incerta. Segue para tradução com {source}."
+            logging.warning("%s · %s", a["id"], a["aviso"])
+        a.update(ocr=ocr,recorte=region,verificacao=verification,texto_para_traducao=chosen)
+        show("verify-ocr",im.crop(region),dict(verification, aviso=a.get("aviso"), escolhido=chosen))
     return dict(id=pid, baloes=bubbles, textos=texts, normalizada_px=im.size)
 
 
@@ -205,7 +212,7 @@ def process(args,show=quiet):
     texts=[a for p in chapter["paginas"] for a in p["textos"]]
     save(job/"baloes.json",[b for p in chapter["paginas"] for b in p["baloes"]])
     save(job/"textos.json",texts)
-    items=[dict(id=a["id"],text=a["verificacao"]["text"]) for a in texts if "pendencia" not in a]
+    items=[dict(id=a["id"],text=a["texto_para_traducao"]) for a in texts if a["texto_para_traducao"]]
     save(job/"traducao.entrada.json",items)
     translations={}
     for i in range(0,len(items),100):
@@ -233,6 +240,7 @@ def process(args,show=quiet):
         save(job/"capitulo.json",chapter)
     pending=[a for a in texts if "pendencia" in a]
     save(job/"revisao.json",pending)
+    save(job/"avisos.json",[a for a in texts if "aviso" in a])
     dest=args.output
     if pending:
         dest=dest.with_suffix(".preview.cbz")

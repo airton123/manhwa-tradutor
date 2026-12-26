@@ -70,6 +70,8 @@ def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upsc
             print("OCR:",info["text"],"· confiança",round(info["confidence"],3))
         elif stage=="verify-ocr":
             print(info["status"],info["text"],info.get("reason",""))
+            if info.get("aviso"):
+                print(info["aviso"], info["escolhido"])
             picture(image)
         elif stage=="translate":
             print("\nTradução",lang,"→",target)

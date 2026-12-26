@@ -45,7 +45,8 @@ O teste visual usa uma imagem real e o mesmo Core da CLI. Mostra os contornos po
 Os diálogos usam Komika Text Regular. A diagramação reserva uma margem de leitura usando 80% do maior tamanho que cabe na região, entre 12 e 56 px. A prévia e o CBZ usam o mesmo cálculo.
 
 - `jobs/<id>/` guarda as páginas normalizadas, JSON de balões, textos, entrada e saída da tradução, capítulo com coordenadas e revisão. Use `--work-dir` com um caminho novo para salvar em armazenamento persistente.
-- `output/` recebe o livro por padrão. Se houver dúvidas de OCR ou falas sem espaço ou máscara, confira `revisao.json` e o arquivo `.preview.cbz`. Código de saída 3 indica revisão pendente.
+- O Gemma corrige erros de leitura antes da tradução. Se restar uma dúvida, a fala segue com as correções parciais ou com o OCR original. O arquivo `avisos.json` registra esses casos sem impedir a entrega do CBZ.
+- `output/` recebe o livro por padrão. Se o OCR vier vazio ou faltar tradução, espaço ou máscara, confira `revisao.json` e o arquivo `.preview.cbz`. Código de saída 3 indica revisão pendente.
 - `.services/` guarda logs de cada processo. Depois de mudar chaves, pare e reinicie os serviços.
 
 ## Componentes

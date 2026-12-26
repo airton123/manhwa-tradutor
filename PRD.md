@@ -92,6 +92,8 @@ Apenas YOLO e RT-DETR fornecem coordenadas. O Core combina as faixas e elimina d
 
 Guardar a leitura bruta e enviar ao Gemma somente o texto não vazio e o idioma para correção ortográfica. Preservar nomes, sentido e pontuação. Classificar como `confirmed`, `corrected` ou `uncertain`. Leituras vazias não passam pelo Gemma e ficam pendentes.
 
+O estado `uncertain` gera um aviso em `avisos.json`. Corrigir os erros claros mesmo quando houver termos ambíguos, mantendo esses termos como foram lidos. Encaminhar a frase completa à tradução. Se a revisão não fornecer texto, usar a leitura original. A incerteza por si só não bloqueia o inpaint, a renderização ou a entrega final.
+
 ### 4.4 Traduzir com contexto
 
 Gerar um JSON de tradução separado, com comentários, IDs e ordem de leitura. Enviar o capítulo inteiro ao Gemma quando couber no contexto. Caso contrário, dividir por cenas ou páginas com contexto anterior somente para leitura e glossário acumulado. Manter tom, nomes, tratamento entre personagens e continuidade das falas. Usar português brasileiro natural, com acentuação e sem explicações dentro dos diálogos.

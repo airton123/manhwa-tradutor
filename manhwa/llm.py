@@ -16,7 +16,7 @@ def run(operation, data):
     else:
         raise ValueError("Operação de texto inválida")
     prompts = {
-        "verify-ocr": 'Only proofread spelling and clear OCR typos in the source language. Preserve names, punctuation, line breaks and meaning. Do not translate, rewrite or complete missing text. If garbled or in doubt, return the original unchanged as uncertain. Return {"status":"confirmed|corrected|uncertain","text":"...","reason":"..."}. Choose one status.',
+        "verify-ocr": 'Only proofread spelling and clear OCR typos in the source language. Preserve names, punctuation, line breaks and meaning. Do not translate, rewrite or complete missing text. Correct every clear OCR error even when other words remain ambiguous. Keep ambiguous terms as written, including possible proper names. Always return the complete source sentence with all safe corrections applied. Mark uncertain if any doubt remains, corrected if all errors are resolved, confirmed if unchanged and clear. Return {"status":"confirmed|corrected|uncertain","text":"...","reason":"..."}. Choose one status.',
         "translate": 'Translate each text from lang to target as natural concise comic dialogue with consistent names. Preserve IDs. Return {"items":[{"id":"...","translation":"..."}]}.'
     }
     content = json.dumps(context,ensure_ascii=False)
@@ -36,7 +36,7 @@ def run(operation, data):
             if operation=="verify-ocr":
                 if not isinstance(result["text"],str) or result["status"] not in ("confirmed","corrected","uncertain"):
                     raise ValueError("OCR inválido")
-                if result["status"] != "corrected":
+                if result["status"] == "confirmed":
                     result["text"] = data["text"]
             elif sorted(i["id"] for i in result["items"] if i["translation"].strip())!=sorted(i["id"] for i in data["items"]):
                 raise ValueError("Traduções incompletas")
