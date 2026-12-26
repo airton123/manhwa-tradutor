@@ -4,8 +4,8 @@ MVP para Google Colab com GPU. Converte uma imagem ou ZIP em CBZ para leitura ve
 
 ## Rodar no Colab
 
-1. Abra [Colab.ipynb](Colab.ipynb) com sua conta do GitHub. Se necessário, baixe o arquivo e faça upload no Colab.
-2. Selecione uma GPU com suporte a BF16 e memória para o Ideogram 4.6 NF4. Na seção Segredos, conceda ao notebook acesso a `GH_TOKEN` (somente leitura do conteúdo deste repositório privado), `OPENROUTER_API_KEY` e `HF_TOKEN` (acesso aos pesos do Ideogram).
+1. [Abra o notebook diretamente no Colab](https://colab.research.google.com/github/airton123/manhwa-tradutor/blob/main/Colab.ipynb).
+2. Selecione uma GPU com suporte a BF16 e memória para o Ideogram 4.6 NF4. Na seção Segredos, conceda ao notebook acesso a `OPENROUTER_API_KEY` e `HF_TOKEN` (acesso aos pesos do Ideogram).
 3. Execute as células de instalação e inicialização. Envie a entrada à pasta /content pelo painel de arquivos e ajuste o caminho na célula de tradução.
 4. Baixe o CBZ e os dados de revisão antes de encerrar a sessão. Os arquivos em /content são temporários. Pare os serviços na última célula.
 
@@ -13,7 +13,7 @@ A primeira execução baixa modelos. A verificação envia imagens e recortes ao
 
 ## Instalação manual no ambiente do Colab
 
-Com Git autenticado e as chaves disponíveis nas variáveis de ambiente:
+O clone é público e dispensa autenticação no GitHub. Configure as chaves dos serviços nas variáveis de ambiente antes de iniciá-los.
 
 ```bash
 git clone https://github.com/airton123/manhwa-tradutor.git
