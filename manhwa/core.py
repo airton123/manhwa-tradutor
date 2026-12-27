@@ -25,12 +25,12 @@ def encode(im):
 def request(op, **data):
     port = next(PORTS[k] for k, ops in ROUTES.items() if op in ops)
     start = time.monotonic()
-    logging.debug("Iniciando %s %s", op, data.get("id", ""))
+    logging.getLogger(__name__).debug("Iniciando %s %s", op, data.get("id", ""))
     response = requests.post(f"http://127.0.0.1:{port}/v1/{op}", json=data, timeout=(5, 1800))
     if not response.ok:
         raise RuntimeError(f"{op}: {response.text[:600]}")
     result = response.json()
-    logging.debug("%s %dms %s", op, 1000*(time.monotonic()-start),
+    logging.getLogger(__name__).debug("%s %dms %s", op, 1000*(time.monotonic()-start),
                   {k:v for k,v in result.items() if k != "image"})
     return result
 

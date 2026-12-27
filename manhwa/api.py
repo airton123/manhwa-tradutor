@@ -29,7 +29,7 @@ def redact(text):
 
 
 def summary(result):
-    keys = ("device","devices","torch","fallback","paddle","method","model_size","loaded","released",
+    keys = ("device","devices","torch","fallback","paddle","method","model_size","loaded","released","invalid",
             "status","text","confidence","reason","model","provider","attempts","usage")
     details = {k:result[k] for k in keys if k in result}
     for key in ("texts","bubbles"):

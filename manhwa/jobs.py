@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageChops
 from .core import (analyze_pages, clean_region, draw_translation, fingerprint,
                    overlap, quiet, request, save, save_image)
+from .translations import parse_translations
 
 
 def read(path):
@@ -27,19 +28,42 @@ def translate(job, chapter, texts, show):
     by_id = {a["id"]:a for a in texts}
     todo = [row for row in items if by_id[row["id"]].get("retraduzir")
             or "traducao" not in by_id[row["id"]]]
-    for i in range(0,len(todo),100):
-        batch = todo[i:i+100]
-        logging.info("Traduzindo %d falas a partir de %s",len(batch),batch[0]["id"])
-        rows = request("translate",lang=chapter["origem"],target=chapter["destino"],items=batch)["items"]
-        if sorted(r["id"] for r in rows)!=sorted(r["id"] for r in batch):
-            raise ValueError("IDs de tradução inválidos")
-        for row in rows:
-            a = by_id[row["id"]]
-            a["traducao"] = row["translation"].strip()
-            a.pop("retraduzir",None)
-            a["renderizar"] = True
-        save(job/"capitulo.json",chapter)
-        show("translate",None,(batch,rows))
+    for attempt,size in enumerate((20,5,1),1):
+        if not todo:
+            break
+        retry = []
+        for i in range(0,len(todo),size):
+            batch = todo[i:i+size]
+            logging.info("Traduzindo %d falas a partir de %s · tentativa %d/3",
+                         len(batch),batch[0]["id"],attempt)
+            response = request("translate",lang=chapter["origem"],target=chapter["destino"],items=batch)
+            parsed = parse_translations(response,batch)
+            rows = parsed["items"]
+            for row in rows:
+                a = by_id[row["id"]]
+                a["traducao"] = row["translation"]
+                a.pop("retraduzir",None)
+                a.pop("erro_traducao",None)
+                a["renderizar"] = True
+            for item in batch:
+                key=item["id"]
+                if key not in parsed["invalid"]:
+                    continue
+                reason=response.get("invalid",{}).get(key,parsed["invalid"][key])
+                logging.warning("Tradução %s · %s · tentativa %d/3",key,reason,attempt)
+                if attempt<3:
+                    retry.append(item)
+                    continue
+                a=by_id[key]
+                a.pop("retraduzir",None)
+                a.setdefault("traducao","")
+                a["erro_traducao"]=f"Falha após 3 tentativas: {reason}"
+                a["pendencia"]=a["erro_traducao"]
+                a["renderizar"]=True
+            save(job/"capitulo.json",chapter)
+            save(job/"traducao.saida.json",{a["id"]:a["traducao"] for a in texts if a.get("traducao")})
+            show("translate",None,(batch,rows))
+        todo=retry
 
 
 def compose(job, page, show, method, counts, timings):
@@ -73,8 +97,10 @@ def compose(job, page, show, method, counts, timings):
     drawings = []
     for a in selected:
         a.pop("pendencia",None)
+        if a.get("erro_traducao"):
+            a["pendencia"]=a["erro_traducao"]
         if not a.get("traducao","").strip():
-            a["pendencia"] = "Tradução vazia" if source(a) else "OCR vazio"
+            a.setdefault("pendencia","Tradução vazia" if source(a) else "OCR vazio")
             continue
         result = clean_region(im,a,job,show,method)
         if result:
@@ -221,9 +247,11 @@ def recover(args):
                 if a["id"] not in edits or edits[a["id"]]==a.get("traducao"):
                     continue
                 a["traducao"]=edits[a["id"]].strip()
+                a.pop("erro_traducao",None)
             elif args.text is not None:
                 a["traducao"]=args.text.strip()
-            elif mode=="translate":
+                a.pop("erro_traducao",None)
+            elif mode=="translate" or (mode=="auto" and a.get("erro_traducao")):
                 if source(a):
                     a["retraduzir"]=True
                 elif region:
