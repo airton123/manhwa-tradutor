@@ -162,7 +162,7 @@ def save_image(path, im):
     tmp.replace(path)
 
 
-def clean_region(im,a,job,show=quiet):
+def clean_region(im,a,job,show=quiet,method="ideogram"):
     """Retorna fundo e layout separados. A tradução não faz parte da chave do fundo."""
     x,y,r,b = a["bbox"]
     fitted = layout(a["traducao"],r-x,b-y)
@@ -187,21 +187,26 @@ def clean_region(im,a,job,show=quiet):
         return
     cache = job/"fundos"
     cache.mkdir(exist_ok=True)
-    digest = hashlib.sha256(b"ideogram-v1" + str((crop.size,inside)).encode() +
+    digest = hashlib.sha256(f"{method}-v1".encode() + str((crop.size,inside)).encode() +
                             crop.tobytes() + mask.tobytes()).hexdigest()
     cached = cache/(digest+".png")
     if cached.exists():
         with Image.open(cached) as saved:
             if saved.size == (r-x,b-y):
                 logging.info("%s · reutilizando fundo",a["id"])
+                a["inpaint"] = {"mode":method,"cache":True}
                 return saved.convert("RGB"), fitted
-    result = request("inpaint", image=encode(crop),mask=encode(mask),id=a["id"])
+    result = request("inpaint", image=encode(crop),mask=encode(mask),id=a["id"],method=method)
+    used = result.get("method","ideogram")
+    if method!="ideogram" and "method" not in result:
+        raise RuntimeError("API antiga. Reinicie os serviços para selecionar o inpaint.")
+    a["inpaint"] = dict(mode=method,method=used,ms=result["ms"],cache=False)
     clean = Image.open(io.BytesIO(base64.b64decode(result["image"]))).convert("RGB")
     if clean.size != crop.size:
         raise ValueError("Inpaint alterou as dimensões")
     patch = Image.composite(clean,crop,mask).crop(inside)
     save_image(cached,patch)
-    show("inpaint",clean,(crop,mask,result.get("model_size")))
+    show("inpaint",clean,(crop,mask,result.get("model_size"),used,result["ms"]))
     return patch, fitted
 
 
@@ -226,7 +231,7 @@ def process(args,show=quiet):
     job = args.work_dir
     job.mkdir(parents=True,exist_ok=True)
     chapter = dict(schema_version="1.1",origem=args.lang,destino=args.target,paginas=[],
-                   detector=args.detector,upscale=args.upscale,largura=args.width,
+                   detector=args.detector,upscale=args.upscale,largura=args.width,inpaint=args.inpaint,
                    entrada=str(args.input.resolve()),sha256=fingerprint(args.input),analisando=True)
     save(job/"capitulo.json",chapter)
     analyze_pages(job,chapter,args.input,show)

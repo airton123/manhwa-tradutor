@@ -17,6 +17,7 @@ DEFAULT_PROMPT = (
 DEFAULT_NUM_STEPS = 12
 DEFAULT_SEED = 42
 MASK_THRESHOLD = 127
+METHODS = ("ideogram", "auto", "opencv")
 
 _PIPELINE: Any = None
 _LOADED_REPO: str | None = None
@@ -91,6 +92,71 @@ def prepare_reference(image):
     return Image.fromarray(padded), (x,y,x+w,y+h)
 
 
+def warmup(method):
+    if method not in METHODS:
+        raise ValueError("Método de inpaint desconhecido")
+    if method in ("auto", "opencv"):
+        import cv2
+    if method in ("ideogram", "auto"):
+        _load_pipeline()
+    return {"loaded": True, "method": method}
+
+
+def looks_like_plain_text(pixels, flags, color):
+    """Só aceita tinta contrastante em fundo claro ou escuro, sem detalhes coloridos."""
+    import cv2
+    import numpy as np
+    inside = flags > 0
+    values = pixels[inside].astype(np.int16)
+    variation = np.abs(values - color).max(axis=1)
+    if (variation <= 12).mean() < .40:
+        return False
+    # Estima a tinta a partir do extremo mais distante do fundo. A suavização
+    # das letras deve produzir cores no segmento entre essa tinta e o fundo.
+    ink = np.median(values[variation >= np.percentile(variation,98)],axis=0)
+    direction = ink-color
+    if np.linalg.norm(direction) < 100:
+        return False
+    alpha = np.clip(((values-color) @ direction) / (direction @ direction),0,1)
+    residual = np.abs(values-(color+alpha[:,None]*direction)).max(axis=1)
+    if np.count_nonzero(residual > 18) > max(3,len(values)*.001):
+        return False
+    # Sombras e gradientes largos são diferentes das bordas finas das letras.
+    mid = np.zeros_like(flags)
+    mid[inside] = ((alpha > .08) & (alpha < .92)).astype(np.uint8)
+    if cv2.erode(mid,np.ones((5,5),np.uint8)).any():
+        return False
+    # Linhas atravessando o limite da máscara podem ser parte da ilustração.
+    edge = inside & (cv2.erode(flags,np.ones((5,5),np.uint8)) == 0)
+    if np.count_nonzero(edge[inside] & (variation > 35)) > 4:
+        return False
+    return True
+
+
+def fast_cleanup(original, mask, method):
+    """Examina uma faixa externa à máscara. Só preenche cores quase constantes."""
+    import cv2
+    import numpy as np
+    pixels = np.asarray(original)
+    flags = np.asarray(mask)
+    rim = (cv2.dilate(flags, np.ones((13,13),np.uint8)) > 0) & (flags == 0)
+    samples = pixels[rim]
+    if len(samples) >= 64:
+        color = np.median(samples,axis=0)
+        differences = np.abs(samples-color).max(axis=1)
+        if ((differences <= 8).mean() >= .99 and differences.max() <= 40
+                and looks_like_plain_text(pixels,flags,color)):
+            filled = pixels.copy()
+            filled[flags > 0] = color.round().astype(np.uint8)
+            return Image.fromarray(filled), "solid"
+    if method == "auto":
+        return None, "ideogram"
+    if not rim.any():
+        raise ValueError("Máscara sem contexto para o OpenCV")
+    restored = cv2.inpaint(pixels,flags,3,cv2.INPAINT_TELEA)
+    return Image.fromarray(restored), "opencv"
+
+
 def inpaint(data: dict[str, Any]) -> dict[str, Any]:
     """Remove texto nas regioes brancas da mascara usando Ideogram 4.6 NF4.
 
@@ -112,6 +178,9 @@ def inpaint(data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("Entrada deve ser um dict.")
 
+    method = data.get("method","ideogram")
+    if method not in METHODS:
+        raise ValueError("Método de inpaint desconhecido")
     original = _decode_png_base64(data.get("image"), "image")
     mask_img = _decode_png_base64(data.get("mask"), "mask")
 
@@ -142,6 +211,13 @@ def inpaint(data: dict[str, Any]) -> dict[str, Any]:
     has_alpha = original.mode in ("RGBA", "LA")
     alpha_channel = original.convert("RGBA").getchannel("A") if has_alpha else None
     original_rgb = original.convert("RGB")
+    if method != "ideogram":
+        fast,used = fast_cleanup(original_rgb,binary_mask,method)
+        if fast is not None:
+            output = Image.composite(fast, original_rgb, binary_mask)
+            if alpha_channel is not None:
+                output.putalpha(alpha_channel)
+            return {"image": _encode_png_base64(output), "method": used}
     reference, inner = prepare_reference(original_rgb)
 
     import torch
@@ -171,4 +247,4 @@ def inpaint(data: dict[str, Any]) -> dict[str, Any]:
     else:
         output_img = composited_rgb
 
-    return {"image": _encode_png_base64(output_img), "model_size": reference.size}
+    return {"image": _encode_png_base64(output_img), "model_size": reference.size, "method":"ideogram"}

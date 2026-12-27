@@ -28,10 +28,9 @@ def call(operation: str, data: dict):
                 from .llm import run
                 result = run(operation, data)
             elif service == "paint":
-                from .paint import inpaint, _load_pipeline
+                from .paint import inpaint, warmup
                 if operation == "warmup":
-                    _load_pipeline()
-                    result = {"loaded": True}
+                    result = warmup(data.get("method","ideogram"))
                 else:
                     result = inpaint(data)
             elif operation == "upscale":

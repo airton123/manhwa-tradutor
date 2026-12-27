@@ -13,5 +13,5 @@ for service in ocr detector paint; do
 done
 .venv-ocr/bin/python -m pip install 'paddlepaddle>=3,<4' 'paddleocr>=3,<4'
 .venv-detector/bin/python -m pip install 'transformers>=4.48,<5' timm ultralytics spandrel
-.venv-paint/bin/python -m pip install 'git+https://github.com/ideogram-oss/ideogram4.6.git'
+.venv-paint/bin/python -m pip install opencv-python-headless 'git+https://github.com/ideogram-oss/ideogram4.6.git'
 echo "Instalado. Configure os segredos e execute manhwa services start."

@@ -4,6 +4,7 @@ import logging
 import re
 import time
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 from PIL import Image, ImageChops
@@ -41,7 +42,7 @@ def translate(job, chapter, texts, show):
         show("translate",None,(batch,rows))
 
 
-def compose(job, page, show):
+def compose(job, page, show, method, counts, timings):
     pid = page["id"]
     final = job/f"{pid}-final.png"
     texts = page["textos"]
@@ -75,8 +76,12 @@ def compose(job, page, show):
         if not a.get("traducao","").strip():
             a["pendencia"] = "Tradução vazia" if source(a) else "OCR vazio"
             continue
-        result = clean_region(im,a,job,show)
+        result = clean_region(im,a,job,show,method)
         if result:
+            info = a["inpaint"]
+            engine = "cache" if info["cache"] else info["method"]
+            counts[engine] += 1
+            timings[engine] += info.get("ms",0)
             patch,fitted = result
             # União das limpezas, mantendo pixels já limpos em caixas sobrepostas.
             diff = ImageChops.difference(patch,im.crop(a["bbox"]))
@@ -110,9 +115,12 @@ def finish(job,chapter,dest,show=quiet,start=None):
     translate(job,chapter,texts,show)
     save(job/"traducao.saida.json",{a["id"]:a.get("traducao","") for a in texts})
     outputs=[]
+    counts, timings = Counter(), Counter()
     for p in chapter["paginas"]:
-        outputs.append(compose(job,p,show))
+        outputs.append(compose(job,p,show,chapter.get("inpaint","ideogram"),counts,timings))
         save(job/"capitulo.json",chapter)
+    for engine,count in counts.items():
+        logging.info("Inpaint %s · %d regiões · %.2fs na API",engine,count,timings[engine]/1000)
     pending=[a for a in texts if a.get("pendencia")]
     save(job/"textos.json",texts)
     save(job/"revisao.json",pending)
@@ -188,6 +196,8 @@ def recover(args):
     backup = job/"historico"/stamp
     backup.mkdir(parents=True)
     save(backup/"capitulo.json",chapter)
+    if args.inpaint:
+        chapter["inpaint"] = args.inpaint
     previous = {}
     if (job/"traducao.saida.json").exists():
         previous = read(job/"traducao.saida.json")

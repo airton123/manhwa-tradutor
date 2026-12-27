@@ -5,8 +5,8 @@ MVP para Google Colab com GPU. Converte uma imagem ou ZIP em CBZ para leitura ve
 ## Rodar no Colab
 
 1. [Abra o notebook diretamente no Colab](https://colab.research.google.com/github/airton123/manhwa-tradutor/blob/main/Colab.ipynb).
-2. Selecione uma GPU com suporte a BF16 e memória para o Ideogram 4.6 NF4. Na seção Segredos, conceda ao notebook acesso a `OPENROUTER_API_KEY` e `HF_TOKEN` (acesso aos pesos do Ideogram).
-3. Execute a instalação e a inicialização. Aguarde o pré-carregamento do Ideogram. Configure os seletores da célula 3. Envie uma imagem para a célula 4 e confira o resultado antes de traduzir o capítulo na célula 5.
+2. Na seção Segredos, conceda acesso a `OPENROUTER_API_KEY`. Nos modos `ideogram` e `auto`, selecione uma GPU com suporte a BF16 e memória para o Ideogram 4.6 NF4 e libere `HF_TOKEN` para obter os pesos.
+3. Execute a instalação e a inicialização. Na célula 2, escolha o método de inpaint antes da inicialização. Configure os seletores da célula 3. Envie uma imagem para a célula 4 e confira o resultado antes de traduzir o capítulo na célula 5.
 4. Baixe o CBZ e os dados de revisão antes de encerrar a sessão. Os arquivos em /content são temporários. Pare os serviços na última célula.
 
 A primeira execução baixa modelos. A revisão ortográfica e a tradução enviam apenas texto ao OpenRouter. Essas chamadas podem gerar custos. O modo debug exibe as falas no terminal.
@@ -29,6 +29,26 @@ manhwa services stop
 ```
 
 Para atualizar, pare os serviços, execute `manhwa update`, repita `bash install.sh` e inicie os serviços. No notebook, basta parar e repetir as células desde a instalação. As modificações locais podem impedir o avanço direto do Git.
+
+## Escolher como apagar o texto
+
+Na célula 2, selecione o modo antes de iniciar os serviços. Para mudar de modo, execute a célula 2 novamente entre trabalhos. O notebook reinicia os serviços quando a escolha muda.
+
+| Modo | Funcionamento |
+|---|---|
+| `ideogram` (padrão) | Usa o Ideogram em todas as regiões sem cache. |
+| `auto` | Analisa uma faixa de seis pixels ao redor da máscara e as cores internas. Se o fundo parece uniforme e a tinta se destaca, preenche a máscara com a cor mediana local. Se detectar textura, variações de cor, linhas cruzando a máscara ou tiver pouca evidência, usa o Ideogram. |
+| `opencv` | Usa o mesmo preenchimento sólido quando possível e OpenCV Telea nos outros casos. Não carrega o Ideogram. Pode borrar ilustrações e texturas. |
+
+A seleção é uma estimativa por região. Desenhos monocromáticos podem se confundir com letras. Confira a célula 4, que indica `solid`, `opencv` ou `ideogram` e o tempo de cada limpeza. O modo automático carrega o Ideogram uma vez para manter o modelo disponível.
+
+```bash
+manhwa warmup --inpaint auto
+manhwa translate capitulo.zip --inpaint auto --debug
+manhwa render jobs/123 --page 15 --inpaint ideogram
+```
+
+A CLI aceita `--inpaint` em `doctor`, `warmup`, `translate`, `resume`, `retry` e `render`. Na retomada, omitir a opção preserva o modo do capítulo. Para aplicar um modo a páginas já concluídas, use `render`. Os livros anteriores ficam intactos.
 
 ## Seletores e teste visual
 
@@ -70,7 +90,7 @@ Os exemplos são alternativas. Substitua `jobs/123` pela pasta real. As páginas
 - **Correção manual.** Passe a frase pronta com `--text` para dispensar o Gemma. Para várias falas, use `render --translations correcoes.json` com um objeto como `{"p0015-t3":"Espere por mim!"}`. Também é possível editar `traducao` em `capitulo.json` e usar `render` com `--region` ou `--page`.
 - **Nova tradução.** Sem `--text`, `retry` traduz apenas a fala ou página selecionada. `resume --from-stage translate` refaz todas as traduções e pode substituir correções manuais. Chamadas ao OpenRouter podem gerar custos.
 - **Retomada.** Use `resume` sem opções após uma interrupção. A análise salva cada página completa e a tradução salva lotes de até 100 falas. Uma etapa interrompida pode repetir o lote ou página em andamento. Se a análise ainda estiver incompleta, mantenha a entrada original ou indique sua nova localização com `--input`. O programa confere o conteúdo antes de continuar. Preserve a pasta inteira em armazenamento persistente para sobreviver ao encerramento do Colab.
-- **Renderização.** `render` recompõe o livro a partir das traduções atuais. Os novos trabalhos guardam os recortes limpos em `fundos/` e as páginas sem traduções em `p0001-clean.png` e equivalentes. O cache dos recortes é reutilizado quando imagem e máscara coincidem. Se faltar um fundo, o Ideogram será necessário para criá-lo. Em capítulos antigos já analisados, prefira selecionar apenas as falas com problemas. Regiões sobrepostas são redesenhadas juntas. Um trabalho antigo interrompido antes de concluir a análise não possui informações suficientes para retomá-la automaticamente.
+- **Renderização.** `render` recompõe o livro a partir das traduções atuais. Os novos trabalhos guardam os recortes limpos em `fundos/` e as páginas sem traduções em `p0001-clean.png` e equivalentes. O cache dos recortes é reutilizado quando imagem, máscara e método coincidem. Se faltar um fundo, o método selecionado o recria. Em capítulos antigos já analisados, prefira selecionar apenas as falas com problemas. Regiões sobrepostas são redesenhadas juntas. Um trabalho antigo interrompido antes de concluir a análise não possui informações suficientes para retomá-la automaticamente.
 
 ## Componentes
 
@@ -78,7 +98,7 @@ Os exemplos são alternativas. Substitua `jobs/123` pela pasta real. As páginas
 |---|---|---|
 | 8101 | detection, vision, upscale | YOLO, RT-DETR-v2 e Real-ESRGAN opcional |
 | 8102 | vision | PaddleOCR em CPU |
-| 8103 | paint | Ideogram 4.6 NF4 com referência e composição por máscara |
+| 8103 | paint | Ideogram 4.6 NF4, OpenCV Telea ou seleção automática |
 | 8104 | llm | OpenRouter, `google/gemma-4-26b-a4b-it`, para revisão ortográfica e tradução |
 
 As APIs escutam em 127.0.0.1. Os contratos de entrada do MVP usam PNG em base64. O Core ordena as páginas, redimensiona com Lanczos, processa faixas sobrepostas e cruza traduções por ID.
