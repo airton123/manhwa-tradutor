@@ -28,7 +28,25 @@ def translate(job, chapter, texts, show):
     by_id = {a["id"]:a for a in texts}
     todo = [row for row in items if by_id[row["id"]].get("retraduzir")
             or "traducao" not in by_id[row["id"]]]
-    for attempt,size in enumerate((20,5,1),1):
+    if not todo:
+        return
+    translator=chapter.get("translator","openrouter")
+    limit=chapter.get("translation_batch_size",20)
+    if not 1<=limit<=100:
+        raise ValueError("Use lotes de tradução de 1 a 100 falas.")
+    if translator!="openrouter":
+        request("paint-release")
+        logging.info("Preparando %s. O primeiro download do HY-MT3 pode demorar.",translator)
+    try:
+        translate_batches(job,chapter,texts,show,by_id,todo,translator,limit)
+    finally:
+        if translator!="openrouter":
+            request("translator-release")
+            logging.info("HY-MT3 descarregado antes do inpaint")
+
+
+def translate_batches(job,chapter,texts,show,by_id,todo,translator,limit):
+    for attempt,size in enumerate((limit,min(5,limit),1),1):
         if not todo:
             break
         retry = []
@@ -36,12 +54,15 @@ def translate(job, chapter, texts, show):
             batch = todo[i:i+size]
             logging.info("Traduzindo %d falas a partir de %s · tentativa %d/3",
                          len(batch),batch[0]["id"],attempt)
-            response = request("translate",lang=chapter["origem"],target=chapter["destino"],items=batch)
+            response = request("translate",lang=chapter["origem"],target=chapter["destino"],
+                               items=batch,translator=translator)
+            logging.info("Tradução · %s · %d falas · %d ms",translator,len(batch),response["ms"])
             parsed = parse_translations(response,batch)
             rows = parsed["items"]
             for row in rows:
                 a = by_id[row["id"]]
                 a["traducao"] = row["translation"]
+                a["tradutor"] = translator
                 a.pop("retraduzir",None)
                 a.pop("erro_traducao",None)
                 a["renderizar"] = True
@@ -187,6 +208,10 @@ def recover(args):
     job = args.job
     path = job/"capitulo.json"
     chapter = read(path)
+    if getattr(args,"translator",None):
+        chapter["translator"]=args.translator
+    if getattr(args,"translation_batch_size",None):
+        chapter["translation_batch_size"]=args.translation_batch_size
     stamp = str(time.time_ns())
     dest = args.output or job/f"corrigido-{stamp}.cbz"
     if dest.exists() or dest.with_suffix(".preview.cbz").exists():
@@ -227,7 +252,7 @@ def recover(args):
         raise ValueError("Esperado JSON com IDs existentes e traduções em texto.")
     backup = job/"historico"/stamp
     backup.mkdir(parents=True)
-    save(backup/"capitulo.json",chapter)
+    save(backup/"capitulo.json",read(path))
     if args.inpaint:
         chapter["inpaint"] = args.inpaint
     previous = {}
@@ -247,9 +272,11 @@ def recover(args):
                 if a["id"] not in edits or edits[a["id"]]==a.get("traducao"):
                     continue
                 a["traducao"]=edits[a["id"]].strip()
+                a["tradutor"]="manual"
                 a.pop("erro_traducao",None)
             elif args.text is not None:
                 a["traducao"]=args.text.strip()
+                a["tradutor"]="manual"
                 a.pop("erro_traducao",None)
             elif mode=="translate" or (mode=="auto" and a.get("erro_traducao")):
                 if source(a):

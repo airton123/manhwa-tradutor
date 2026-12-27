@@ -7,8 +7,8 @@ from fastapi import FastAPI, HTTPException
 
 ROUTES = {"detector": ["detect","upscale","detector-status","detector-release"],
           "ocr": ["recognize","recognize-batch","ocr-status","ocr-release"],
-          "paint": ["inpaint","warmup"],
-          "llm": ["verify-ocr", "translate"]}
+          "paint": ["inpaint","warmup","paint-release"],
+          "llm": ["verify-ocr", "translate","translator-status","translator-release"]}
 PORTS = {name: 8101 + i for i, name in enumerate(ROUTES)}
 service = os.getenv("MANHWA_SERVICE")
 app = FastAPI()
@@ -56,12 +56,18 @@ def call(operation: str, data: dict):
         label = redact(json.dumps(data.get("id") or ids or "-",ensure_ascii=False))
         log.info("INÍCIO %s id=%s",operation,label)
         try:
-            if service == "llm":
+            if service=="llm" and (operation in ("translator-status","translator-release") or
+                    (operation=="translate" and data.get("translator","openrouter")!="openrouter")):
+                from .hymt import run
+                result = run(operation,data)
+            elif service == "llm":
                 from .llm import run
                 result = run(operation, data)
             elif service == "paint":
-                from .paint import inpaint, warmup
-                if operation == "warmup":
+                from .paint import inpaint, warmup, release
+                if operation == "paint-release":
+                    result = release()
+                elif operation == "warmup":
                     result = warmup(data.get("method","ideogram"))
                 else:
                     result = inpaint(data)

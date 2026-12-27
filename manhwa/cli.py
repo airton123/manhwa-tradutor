@@ -12,6 +12,7 @@ from PIL import ImageFont
 from .api import PORTS
 from .core import process, FONT, request
 from .paint import METHODS
+from .hymt import TRANSLATORS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,7 +41,7 @@ def services(action):
             env = dict(os.environ, MANHWA_SERVICE=name, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
             if name != "llm":
                 env.pop("OPENROUTER_API_KEY", None)
-            if name != "paint":
+            if name not in ("paint","llm"):
                 env.pop("HF_TOKEN", None)
             binary = ROOT / f".venv-{name}/bin/python"
             with logfile.open("a", encoding="utf-8") as out:
@@ -67,8 +68,15 @@ def services(action):
         print(name,port,pid or "inativo")
 
 
-def doctor(path, inpaint="ideogram", ocr_device="auto", detector_device="auto"):
+def doctor(path, inpaint="ideogram", ocr_device="auto", detector_device="auto",translator="openrouter"):
     checks={name:bool(health(name)) for name in PORTS}
+    if translator!="openrouter" and checks["llm"]:
+        try:
+            info=request("translator-status",translator=translator)
+            print(f"Tradução · {translator} · {info['device']} · revisão OCR via OpenRouter")
+        except (requests.RequestException,RuntimeError) as exc:
+            print("Falha no diagnóstico do HY-MT3:",exc)
+            checks["llm"]=False
     if checks["detector"]:
         try:
             result=request("detector-status",device=detector_device)
@@ -104,6 +112,7 @@ def main():
     sub.add_parser("services").add_argument("action",choices=["start","stop","status"])
     check=sub.add_parser("doctor")
     check.add_argument("--input",type=Path)
+    check.add_argument("--translator",choices=TRANSLATORS,default="openrouter")
     check.add_argument("--inpaint",choices=METHODS,default="ideogram")
     check.add_argument("--ocr-device",choices=["auto","cpu","gpu"],default="auto")
     check.add_argument("--detector-device",choices=["auto","cpu","gpu"],default="auto")
@@ -118,6 +127,9 @@ def main():
         command.add_argument("--output",type=Path)
         command.add_argument("--debug",action="store_true")
         command.add_argument("--inpaint",choices=METHODS)
+        if action!="render":
+            command.add_argument("--translator",choices=TRANSLATORS)
+            command.add_argument("--translation-batch-size",type=int,choices=range(1,101),metavar="1..100")
         command.set_defaults(page=None, region=None, input=None, text=None, translations=None,
                              from_stage={"resume":"auto","retry":"translate","render":"render"}[action])
         if action=="resume":
@@ -138,6 +150,8 @@ def main():
     t.add_argument("input",type=Path)
     t.add_argument("--from",dest="lang",default="en")
     t.add_argument("--to",dest="target",default="pt-BR")
+    t.add_argument("--translator",choices=TRANSLATORS,default="openrouter")
+    t.add_argument("--translation-batch-size",type=int,choices=range(1,101),metavar="1..100",default=20)
     t.add_argument("--width",type=int,default=1440)
     t.add_argument("--detector",choices=["hybrid","rtdetr","yolo"],default="hybrid")
     t.add_argument("--detector-device",choices=["auto","cpu","gpu"],default="auto")
@@ -178,7 +192,7 @@ def main():
         if subprocess.check_output(["git","status","--porcelain"],cwd=ROOT):
             parser.error("Existem modificações locais.")
         return subprocess.call(["git","pull","--ff-only"],cwd=ROOT)
-    if not doctor(args.input,args.inpaint,args.ocr_device,args.detector_device):
+    if not doctor(args.input,args.inpaint,args.ocr_device,args.detector_device,args.translator):
         return 2
     if args.cmd=="doctor":
         return 0
@@ -191,5 +205,5 @@ def main():
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("urllib3").setLevel(logging.WARNING)
-    logging.info("Trabalho %s. Somente textos serão enviados ao OpenRouter.",args.work_dir)
+    logging.info("Trabalho %s · revisão OCR via OpenRouter · tradução %s",args.work_dir,args.translator)
     return process(args)

@@ -9,7 +9,30 @@ MVP para Google Colab com GPU. Converte uma imagem ou ZIP em CBZ para leitura ve
 3. Execute 1A para preparar o pacote venv da versão ativa do Python e 1B para instalar ou atualizar. Na célula 2, escolha o método de inpaint antes de iniciar os serviços. Configure os seletores da célula 3. Envie uma imagem para a célula 4 e confira o resultado antes de traduzir o capítulo na célula 5.
 4. Baixe o CBZ e os dados de revisão antes de encerrar a sessão. Os arquivos em /content são temporários. Pare os serviços na célula 6.
 
-A primeira execução baixa modelos. A revisão ortográfica e a tradução enviam apenas texto ao OpenRouter. Essas chamadas podem gerar custos. O modo debug exibe as falas no terminal.
+A primeira execução baixa modelos. A revisão ortográfica sempre envia o texto do OCR ao Gemma pelo OpenRouter. A tradução só usa o OpenRouter quando ele está selecionado. Essas chamadas podem gerar custos. O modo debug exibe as falas no terminal.
+
+## Escolher o tradutor
+
+Na célula **1B**, escolha `tradutor` antes de instalar. Para mudar de modelo, repita 1B, 2 e 3 entre trabalhos. O seletor afeta somente a tradução. O modelo local não substitui a revisão do OCR.
+
+| Opção | Execução |
+|---|---|
+| `openrouter` | Padrão. Usa o Gemma pelo OpenRouter. |
+| `hy-mt3` | [Tencent Hy-MT3-7B](https://huggingface.co/tencent/Hy-MT3-7B) no Colab, NF4 de 4 bits. |
+| `hy-mt3-16bit` | Mesmo modelo em BF16 ou FP16, com verificação de pelo menos 17 GiB livres na GPU. |
+
+Para ambos os modos locais, libere `HF_TOKEN` e mantenha `OPENROUTER_API_KEY` para a revisão ortográfica. Reserve cerca de 15 GB em disco para os pesos. O ambiente `.venv-hymt` usa Transformers 5 separado do detector. O primeiro lote baixa os pesos e carrega o modelo. O Ideogram aguarda o fim da tradução, mesmo com o pré-carregamento marcado. Uma falha local não redireciona a tradução ao OpenRouter.
+
+Na célula **3**, ajuste `lote_traducao` entre 1 e 100. O padrão é 20 falas em ordem de leitura, incluindo falas de páginas consecutivas. O HY-MT3 recebe um único pedido por bloco com marcadores numerados. Acima de 4.096 tokens de entrada, o programa divide o bloco em partes menores. Respostas sem marcadores válidos seguem para nova tentativa em lotes menores. Não há memória automática entre blocos. O histórico de cada fala registra o tradutor utilizado.
+
+```bash
+bash install.sh auto hy-mt3
+manhwa services start
+manhwa doctor --translator hy-mt3 --inpaint opencv
+manhwa translate capitulo.zip --from ko --to pt-BR --translator hy-mt3 --translation-batch-size 20 --inpaint opencv
+```
+
+Para aproveitar o OCR existente, selecione o tradutor na célula 1B, execute a inicialização e use 5A a 5C. A opção **retomar** mantém traduções já salvas. **Retraduzir capítulo** substitui também correções manuais. Pela CLI, use `manhwa resume jobs/123 --from-stage translate --translator hy-mt3 --translation-batch-size 20`.
 
 ## Instalação manual no ambiente do Colab
 
@@ -150,7 +173,7 @@ Os exemplos são alternativas. Substitua `jobs/123` pela pasta real. As páginas
 | 8101 | detection, vision, upscale | YOLO, RT-DETR-v2 e Real-ESRGAN opcional |
 | 8102 | ocr_service, ocr_worker | PaddleOCR em GPU ou CPU, com lotes por página |
 | 8103 | paint | Ideogram 4.6 NF4, OpenCV Telea ou seleção automática |
-| 8104 | llm | OpenRouter, `google/gemma-4-26b-a4b-it`, para revisão ortográfica e tradução |
+| 8104 | llm, hymt | Revisão pelo Gemma no OpenRouter. Tradução pelo Gemma ou HY-MT3 local. |
 
 As APIs escutam em 127.0.0.1. Os contratos de entrada do MVP usam PNG em base64. O Core ordena as páginas, redimensiona com Lanczos, processa faixas sobrepostas e cruza traduções por ID.
 

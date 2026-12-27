@@ -10,19 +10,22 @@ from .cli import doctor
 
 
 def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upscale="lanczos",
-            inpaint="ideogram",ocr_device="auto",ocr_batch_size=8,preload=True,detector_device="auto"):
+            inpaint="ideogram",ocr_device="auto",ocr_batch_size=8,preload=True,detector_device="auto",
+            translator="openrouter",translation_batch_size=20):
     path = Path(path)
     if path.suffix.lower() not in {".png",".jpg",".jpeg",".webp"}:
         raise ValueError("Escolha uma imagem individual para o teste.")
     if not 1<=ocr_batch_size<=32:
         raise ValueError("Use lotes de 1 a 32 recortes.")
-    if not doctor(path,inpaint,ocr_device,detector_device):
+    if not 1<=translation_batch_size<=100:
+        raise ValueError("Use lotes de tradução de 1 a 100 falas.")
+    if not doctor(path,inpaint,ocr_device,detector_device,translator):
         raise RuntimeError("Corrija os itens em FALHA antes de testar.")
     root = Path(tempfile.mkdtemp(prefix="manhwa-preview-"))
     print("Detector:",detector,"· idioma do OCR:",lang,"→",target)
     print("Arquivos do teste:", root)
     print("O teste envia somente textos ao OpenRouter e pode gerar cobrança.")
-    if preload or inpaint=="opencv":
+    if (preload and translator=="openrouter") or inpaint=="opencv":
         print(inpaint,"pronto em",request("warmup",method=inpaint)["ms"],"ms")
     seen = set()
 
@@ -83,7 +86,7 @@ def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upsc
                 print(info["aviso"], info["escolhido"])
             picture(image)
         elif stage=="translate":
-            print("\nTradução",lang,"→",target)
+            print("\nTradução",translator,lang,"→",target)
             src,rows=info
             original={item["id"]:item["text"] for item in src}
             for row in rows:
@@ -107,7 +110,8 @@ def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upsc
     args = SimpleNamespace(input=path,work_dir=root/"job",output=root/"teste.cbz",
                            detector=detector,lang=lang,target=target,width=int(width),upscale=upscale,
                            inpaint=inpaint,ocr_device=ocr_device,ocr_batch_size=ocr_batch_size,
-                           detector_device=detector_device)
+                           detector_device=detector_device,translator=translator,
+                           translation_batch_size=translation_batch_size)
     started=time.monotonic()
     try:
         status=process(args,show)

@@ -249,6 +249,7 @@ def process(args,show=quiet):
     job = args.work_dir
     job.mkdir(parents=True,exist_ok=True)
     chapter = dict(schema_version="1.1",origem=args.lang,destino=args.target,paginas=[],
+                   translator=args.translator,translation_batch_size=args.translation_batch_size,
                    detector_device=args.detector_device,ocr_device=args.ocr_device,ocr_batch_size=args.ocr_batch_size,
                    detector=args.detector,upscale=args.upscale,largura=args.width,inpaint=args.inpaint,
                    entrada=str(args.input.resolve()),sha256=fingerprint(args.input),analisando=True)
@@ -258,6 +259,8 @@ def process(args,show=quiet):
 
 
 def analyze_pages(job,chapter,path,show=quiet):
+    if chapter.get("translator","openrouter")!="openrouter":
+        request("paint-release")
     try:
         _analyze_pages(job,chapter,path,show)
     finally:

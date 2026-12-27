@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 ocr_device="${1:-auto}"
+translator="${2:-openrouter}"
 case "$ocr_device" in auto|gpu|cpu) ;; *) echo "Uso: bash install.sh [auto|gpu|cpu]"; exit 2 ;; esac
 if [[ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf ]]; then
   apt-get update -qq
@@ -33,4 +34,8 @@ if [[ "$ocr_device" != cpu ]] && ! install_ocr_gpu; then
 fi
 .venv-detector/bin/python -m pip install 'transformers>=4.48,<5' timm ultralytics spandrel
 .venv-paint/bin/python -m pip install opencv-python-headless 'git+https://github.com/ideogram-oss/ideogram4.6.git'
+if [[ "$translator" == hy-mt3 || "$translator" == hy-mt3-16bit ]]; then
+  python -m venv --system-site-packages .venv-hymt
+  .venv-hymt/bin/python -m pip install -U 'transformers>=5.6.0,<6' 'accelerate>=1.6' 'bitsandbytes>=0.46' sentencepiece
+fi
 echo "Instalado. Configure os segredos e execute manhwa services start."

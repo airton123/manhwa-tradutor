@@ -92,6 +92,17 @@ def prepare_reference(image):
     return Image.fromarray(padded), (x,y,x+w,y+h)
 
 
+def release():
+    global _PIPELINE, _LOADED_REPO
+    if _PIPELINE is not None:
+        import gc
+        import torch
+        _PIPELINE = _LOADED_REPO = None
+        gc.collect()
+        torch.cuda.empty_cache()
+    return {"released":True}
+
+
 def warmup(method):
     if method not in METHODS:
         raise ValueError("Método de inpaint desconhecido")
