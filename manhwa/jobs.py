@@ -171,6 +171,10 @@ def recover(args):
         src = args.input or Path(chapter["entrada"])
         if fingerprint(src)!=chapter["sha256"]:
             raise ValueError("O arquivo difere da entrada original.")
+        if args.ocr_device:
+            chapter["ocr_device"]=args.ocr_device
+        if args.ocr_batch_size:
+            chapter["ocr_batch_size"]=args.ocr_batch_size
         analyze_pages(job,chapter,src)
     pages=chapter["paginas"]
     if not pages or any(not re.fullmatch(r"p[0-9]+",p["id"]) for p in pages):

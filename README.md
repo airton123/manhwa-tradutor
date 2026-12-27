@@ -30,6 +30,24 @@ manhwa services stop
 
 Para atualizar, pare os serviços, execute `manhwa update`, repita `bash install.sh` e inicie os serviços. No notebook, basta parar e repetir as células desde a instalação. As modificações locais podem impedir o avanço direto do Git.
 
+## OCR em GPU e lotes
+
+Selecione o dispositivo na célula 1B antes de instalar. O padrão `auto` tenta usar CUDA e, se necessário, repete o lote na CPU e mantém a CPU até terminar a análise. Use `gpu` para exigir GPU e receber um erro em vez de trocar para CPU. Com `cpu`, o instalador pula o pacote de GPU. Selecione o tamanho dos lotes na célula 3. Comece com 8 e reduza para 4 ou 1 se faltar memória.
+
+O comando `doctor` faz uma alocação pequena no Paddle e mostra o dispositivo disponível. A célula 4 e os logs da tradução mostram o dispositivo efetivo, a quantidade de recortes e o tempo total do lote. O tempo do lote aparece em cada recorte e não deve ser somado repetidamente. A primeira chamada inclui a carga dos modelos. A API agrupa até 32 recortes da mesma página e preserva o ID de cada fala.
+
+O Paddle de GPU usa um ambiente isolado em `.venv-ocr-gpu`. O instalador escolhe o canal do [PaddlePaddle para Linux](https://www.paddlepaddle.org.cn/documentation/docs/en/install/pip/linux-pip.html) conforme a versão CUDA indicada por `nvidia-smi`. O processo de OCR é encerrado ao concluir a análise, antes do inpaint. A API continua disponível.
+
+Para evitar que o Ideogram e o OCR ocupem a GPU juntos, desmarque `precarregar_ideogram` na célula 2. Repita essa célula entre capítulos ou depois do teste visual para liberar o Ideogram carregado na execução anterior. Na CLI, inicie os serviços sem executar `warmup` para adiar a carga. A opção de OCR em `resume` só afeta páginas ainda não analisadas.
+
+```bash
+bash install.sh auto
+manhwa services start
+manhwa doctor --ocr-device auto --inpaint auto
+manhwa translate capitulo.zip --from ko --ocr-device auto --ocr-batch-size 8 --inpaint auto --debug
+manhwa resume jobs/123 --ocr-device cpu --ocr-batch-size 4
+```
+
 ## Escolher como apagar o texto
 
 O notebook seleciona `auto` inicialmente. Na célula 2, selecione o modo antes de iniciar os serviços. Para mudar de modo, execute a célula 2 novamente entre trabalhos. O notebook reinicia os serviços quando a escolha muda.
@@ -97,7 +115,7 @@ Os exemplos são alternativas. Substitua `jobs/123` pela pasta real. As páginas
 | Porta local | Módulo | Operação |
 |---|---|---|
 | 8101 | detection, vision, upscale | YOLO, RT-DETR-v2 e Real-ESRGAN opcional |
-| 8102 | vision | PaddleOCR em CPU |
+| 8102 | ocr_service, ocr_worker | PaddleOCR em GPU ou CPU, com lotes por página |
 | 8103 | paint | Ideogram 4.6 NF4, OpenCV Telea ou seleção automática |
 | 8104 | llm | OpenRouter, `google/gemma-4-26b-a4b-it`, para revisão ortográfica e tradução |
 

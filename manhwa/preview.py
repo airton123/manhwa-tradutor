@@ -10,17 +10,20 @@ from .cli import doctor
 
 
 def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upscale="lanczos",
-            inpaint="ideogram"):
+            inpaint="ideogram",ocr_device="auto",ocr_batch_size=8,preload=True):
     path = Path(path)
     if path.suffix.lower() not in {".png",".jpg",".jpeg",".webp"}:
         raise ValueError("Escolha uma imagem individual para o teste.")
-    if not doctor(path,inpaint):
+    if not 1<=ocr_batch_size<=32:
+        raise ValueError("Use lotes de 1 a 32 recortes.")
+    if not doctor(path,inpaint,ocr_device):
         raise RuntimeError("Corrija os itens em FALHA antes de testar.")
     root = Path(tempfile.mkdtemp(prefix="manhwa-preview-"))
     print("Detector:",detector,"· idioma do OCR:",lang,"→",target)
     print("Arquivos do teste:", root)
     print("O teste envia somente textos ao OpenRouter e pode gerar cobrança.")
-    print(inpaint,"pronto em",request("warmup",method=inpaint)["ms"],"ms")
+    if preload or inpaint=="opencv":
+        print(inpaint,"pronto em",request("warmup",method=inpaint)["ms"],"ms")
     seen = set()
 
     def picture(image):
@@ -33,7 +36,9 @@ def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upsc
             print("OCR vazio. Revisão ortográfica ignorada. Confira o idioma de origem.")
             return
         seen.add(stage)
-        if isinstance(info,dict):
+        if stage=="recognize":
+            print(f"\nOCR · {info['device']} · lote de {info['batch_count']} recortes em {info['batch_ms']} ms")
+        elif isinstance(info,dict):
             print(f"\n{stage} · {info.get('ms',0)} ms")
         if stage == "normalize":
             print(f"Página {info} → {image.size}")
@@ -98,7 +103,7 @@ def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upsc
 
     args = SimpleNamespace(input=path,work_dir=root/"job",output=root/"teste.cbz",
                            detector=detector,lang=lang,target=target,width=int(width),upscale=upscale,
-                           inpaint=inpaint)
+                           inpaint=inpaint,ocr_device=ocr_device,ocr_batch_size=ocr_batch_size)
     started=time.monotonic()
     try:
         status=process(args,show)

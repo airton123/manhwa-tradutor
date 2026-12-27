@@ -61,8 +61,17 @@ def services(action):
         print(name,port,pid or "inativo")
 
 
-def doctor(path, inpaint="ideogram"):
+def doctor(path, inpaint="ideogram", ocr_device="auto"):
     checks={name:bool(health(name)) for name in PORTS}
+    if checks["ocr"]:
+        try:
+            result=request("ocr-status",device=ocr_device)
+            print(f"OCR · solicitado {ocr_device} · disponível {result['device']} · Paddle {result['paddle']}",flush=True)
+            if result.get("fallback"):
+                print("AVISO · GPU indisponível:",result["fallback"])
+        except (requests.RequestException,RuntimeError) as exc:
+            print("Falha no diagnóstico do PaddleOCR:",exc)
+            checks["ocr"]=False
     checks["OPENROUTER_API_KEY"]=bool(os.getenv("OPENROUTER_API_KEY"))
     checks["fonte"]=Path(FONT).is_file()
     if inpaint != "opencv":
@@ -81,6 +90,7 @@ def main():
     check=sub.add_parser("doctor")
     check.add_argument("--input",type=Path)
     check.add_argument("--inpaint",choices=METHODS,default="ideogram")
+    check.add_argument("--ocr-device",choices=["auto","cpu","gpu"],default="auto")
     sub.add_parser("update")
     sub.add_parser("warmup").add_argument("--inpaint",choices=METHODS,default="ideogram")
     listing=sub.add_parser("jobs")
@@ -95,6 +105,8 @@ def main():
         command.set_defaults(page=None, region=None, input=None, text=None, translations=None,
                              from_stage={"resume":"auto","retry":"translate","render":"render"}[action])
         if action=="resume":
+            command.add_argument("--ocr-device",choices=["auto","cpu","gpu"])
+            command.add_argument("--ocr-batch-size",type=int,choices=range(1,33),metavar="1..32")
             command.add_argument("--input",type=Path,help="ZIP ou imagem original movida")
             command.add_argument("--from-stage",choices=["auto","translate","render"],default="auto")
         else:
@@ -113,6 +125,8 @@ def main():
     t.add_argument("--detector",choices=["hybrid","rtdetr","yolo"],default="hybrid")
     t.add_argument("--upscale",choices=["lanczos","realesrgan"],default="lanczos")
     t.add_argument("--inpaint",choices=METHODS,default="ideogram")
+    t.add_argument("--ocr-device",choices=["auto","cpu","gpu"],default="auto")
+    t.add_argument("--ocr-batch-size",type=int,choices=range(1,33),metavar="1..32",default=8)
     t.add_argument("--work-dir",type=Path)
     t.add_argument("--output",type=Path)
     t.add_argument("--debug",action="store_true")
@@ -146,7 +160,7 @@ def main():
         if subprocess.check_output(["git","status","--porcelain"],cwd=ROOT):
             parser.error("Existem modificações locais.")
         return subprocess.call(["git","pull","--ff-only"],cwd=ROOT)
-    if not doctor(args.input,args.inpaint):
+    if not doctor(args.input,args.inpaint,args.ocr_device):
         return 2
     if args.cmd=="doctor":
         return 0

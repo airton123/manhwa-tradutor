@@ -4,7 +4,9 @@ import logging
 from threading import Lock
 from fastapi import FastAPI, HTTPException
 
-ROUTES = {"detector": ["detect","upscale"], "ocr": ["recognize"], "paint": ["inpaint","warmup"],
+ROUTES = {"detector": ["detect","upscale"],
+          "ocr": ["recognize","recognize-batch","ocr-status","ocr-release"],
+          "paint": ["inpaint","warmup"],
           "llm": ["verify-ocr", "translate"]}
 PORTS = {name: 8101 + i for i, name in enumerate(ROUTES)}
 service = os.getenv("MANHWA_SERVICE")
@@ -40,8 +42,8 @@ def call(operation: str, data: dict):
                 from .detection import detect
                 result = detect(data)
             else:
-                from .vision import recognize
-                result = recognize(data)
+                from .ocr_service import run
+                result = run(operation,data)
             result["ms"] = round(1000 * (time.monotonic() - start))
             return result
         except Exception as exc:
