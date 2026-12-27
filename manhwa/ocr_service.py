@@ -36,7 +36,7 @@ class Worker:
         self.sock.sendall(json.dumps(data).encode()+b"\n")
         line = self.stream.readline()
         if not line:
-            raise RuntimeError("Processo Paddle encerrado. Consulte .services/ocr.log")
+            raise RuntimeError("Processo Paddle encerrado. Consulte logs/ocr.txt")
         result = json.loads(line)
         if "error" in result:
             raise RuntimeError(result["error"])

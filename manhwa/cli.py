@@ -26,19 +26,25 @@ def health(name):
 
 
 def services(action):
-    logs = ROOT / ".services"
+    state = ROOT / ".services"
+    state.mkdir(exist_ok=True)
+    logs = ROOT / "logs"
     logs.mkdir(exist_ok=True)
+    if action=="start":
+        print("Logs das APIs:",logs)
     for name, port in PORTS.items():
         pid = health(name)
-        record = logs / f"{name}.pid"
+        record = state / f"{name}.pid"
+        logfile = logs / ("inpaint.txt" if name=="paint" else f"{name}.txt")
         if action == "start" and not pid:
-            env = dict(os.environ, MANHWA_SERVICE=name)
+            env = dict(os.environ, MANHWA_SERVICE=name, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
             if name != "llm":
                 env.pop("OPENROUTER_API_KEY", None)
             if name != "paint":
                 env.pop("HF_TOKEN", None)
             binary = ROOT / f".venv-{name}/bin/python"
-            with (logs / f"{name}.log").open("a") as out:
+            with logfile.open("a", encoding="utf-8") as out:
+                print(time.strftime("%Y-%m-%d %H:%M:%S"),"· Iniciando",name,"na porta",port,file=out,flush=True)
                 child = subprocess.Popen([str(binary) if binary.exists() else sys.executable,
                     "-m","uvicorn","manhwa.api:app","--host","127.0.0.1","--port",str(port)],
                     env=env, cwd=ROOT, start_new_session=True, stdin=subprocess.DEVNULL,
@@ -48,7 +54,7 @@ def services(action):
                     break
                 time.sleep(.5)
             if health(name)!=child.pid:
-                raise RuntimeError(f"Falha ao iniciar {name}. Veja .services/{name}.log")
+                raise RuntimeError(f"Falha ao iniciar {name}. Veja {logfile}")
             pid=child.pid
             record.write_text(str(pid))
         if action=="stop" and pid and record.exists() and record.read_text()==str(pid):

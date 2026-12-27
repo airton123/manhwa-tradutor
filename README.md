@@ -85,7 +85,20 @@ Os diálogos usam Komika Text Regular. A diagramação reserva uma margem de lei
 - `jobs/<id>/` guarda as páginas normalizadas, JSON de balões, textos, entrada e saída da tradução, capítulo com coordenadas e revisão. Use `--work-dir` com um caminho novo para salvar em armazenamento persistente.
 - O Gemma corrige erros de leitura antes da tradução. Se restar uma dúvida, a fala segue com as correções parciais ou com o OCR original. O arquivo `avisos.json` registra esses casos sem impedir a entrega do CBZ.
 - `output/` recebe o livro por padrão. Se o OCR vier vazio ou faltar tradução, espaço ou máscara, confira `revisao.json` e o arquivo `.preview.cbz`. Código de saída 3 indica revisão pendente.
-- `.services/` guarda logs de cada processo. Depois de mudar chaves, pare e reinicie os serviços.
+- `.services/` guarda os identificadores dos processos. Depois de mudar chaves ou atualizar as APIs, pare e reinicie os serviços.
+
+### Logs das APIs
+
+Ao iniciar os serviços, a CLI cria `logs/` na raiz do projeto. Cada reinício acrescenta registros ao arquivo da API. No Colab, os arquivos duram até o encerramento do ambiente. Os logs podem conter falas e traduções. Revise o conteúdo antes de compartilhá-los.
+
+| Arquivo | Conteúdo |
+|---|---|
+| `logs/detector.txt` | Detecção e upscale, contagem de balões e textos |
+| `logs/ocr.txt` | Dispositivo, IDs, leituras, confiança e troca para CPU |
+| `logs/inpaint.txt` | Carregamento, método de limpeza e dimensões do modelo quando disponíveis |
+| `logs/llm.txt` | Revisões, traduções, tentativas, código HTTP, provedor e uso quando informados |
+
+Todas as chamadas ao OpenRouter incluem `provider.ignore = ["inworld"]`, inclusive nas novas tentativas. Para consultar as últimas 50 linhas no Colab, execute `!tail -n 50 /content/manhwa-tradutor/logs/llm.txt`.
 
 ## Retomar e corrigir um capítulo
 
