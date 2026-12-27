@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException
 ROUTES = {"detector": ["detect","upscale","detector-status","detector-release"],
           "ocr": ["recognize","recognize-batch","ocr-status","ocr-release"],
           "paint": ["inpaint","warmup","paint-release"],
-          "llm": ["verify-ocr", "translate","translator-status","translator-release"]}
+          "llm": ["verify-ocr", "translate","translator-status","translator-warmup","translator-release"]}
 PORTS = {name: 8101 + i for i, name in enumerate(ROUTES)}
 service = os.getenv("MANHWA_SERVICE")
 app = FastAPI()
@@ -30,7 +30,7 @@ def redact(text):
 
 def summary(result):
     keys = ("device","devices","torch","fallback","paddle","method","model_size","loaded","released","invalid",
-            "status","text","confidence","reason","model","provider","attempts","usage")
+            "status","text","confidence","reason","model","provider","attempts","usage","vram_gib","reused")
     details = {k:result[k] for k in keys if k in result}
     for key in ("texts","bubbles"):
         if key in result:
@@ -56,7 +56,7 @@ def call(operation: str, data: dict):
         label = redact(json.dumps(data.get("id") or ids or "-",ensure_ascii=False))
         log.info("INÍCIO %s id=%s",operation,label)
         try:
-            if service=="llm" and (operation in ("translator-status","translator-release") or
+            if service=="llm" and (operation.startswith("translator-") or
                     (operation=="translate" and data.get("translator","openrouter")!="openrouter")):
                 from .hymt import run
                 result = run(operation,data)

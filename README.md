@@ -21,7 +21,9 @@ Na célula **1B**, escolha `tradutor` antes de instalar. Para mudar de modelo, r
 | `hy-mt3` | [Tencent Hy-MT3-7B](https://huggingface.co/tencent/Hy-MT3-7B) no Colab, NF4 de 4 bits. |
 | `hy-mt3-16bit` | Mesmo modelo em BF16 ou FP16, com verificação de pelo menos 17 GiB livres na GPU. |
 
-Para ambos os modos locais, libere `HF_TOKEN` e mantenha `OPENROUTER_API_KEY` para a revisão ortográfica. Reserve cerca de 15 GB em disco para os pesos. O ambiente `.venv-hymt` usa Transformers 5 separado do detector. O primeiro lote baixa os pesos e carrega o modelo. O Ideogram aguarda o fim da tradução, mesmo com o pré-carregamento marcado. Uma falha local não redireciona a tradução ao OpenRouter.
+Para ambos os modos locais, libere `HF_TOKEN` e mantenha `OPENROUTER_API_KEY` para a revisão ortográfica. Reserve cerca de 15 GB em disco para os pesos. O ambiente `.venv-hymt` usa Transformers 5 separado do detector. Uma falha local não redireciona a tradução ao OpenRouter.
+
+Na célula **2**, `precarregar_tradutor` vem marcado. Com HY-MT3, a célula baixa os pesos e carrega o modelo na GPU. A saída mostra a GPU, a memória alocada e o tempo de carga. A prévia e a tradução reutilizam a instância ou a recarregam se já foi liberada. Com OpenCV, o tradutor pré-carregado permanece na GPU entre capítulos. Com inpaint automático ou Ideogram, a API libera o HY-MT3 após a tradução e adia o Ideogram até precisar dele. Se faltar VRAM durante a detecção ou o OCR, desmarque a opção e execute novamente a célula 2 para carregar o tradutor somente no primeiro lote. O OpenRouter ignora essa opção.
 
 Na célula **3**, ajuste `lote_traducao` entre 1 e 100. O padrão é 20 falas em ordem de leitura, incluindo falas de páginas consecutivas. O HY-MT3 recebe um único pedido por bloco com marcadores numerados. Acima de 4.096 tokens de entrada, o programa divide o bloco em partes menores. Respostas sem marcadores válidos seguem para nova tentativa em lotes menores. Não há memória automática entre blocos. O histórico de cada fala registra o tradutor utilizado.
 
@@ -29,8 +31,11 @@ Na célula **3**, ajuste `lote_traducao` entre 1 e 100. O padrão é 20 falas em
 bash install.sh auto hy-mt3
 manhwa services start
 manhwa doctor --translator hy-mt3 --inpaint opencv
+manhwa warmup --translator hy-mt3
 manhwa translate capitulo.zip --from ko --to pt-BR --translator hy-mt3 --translation-batch-size 20 --inpaint opencv
 ```
+
+Na CLI, também é possível passar `--preload-translator` ao comando `translate` para carregar o modelo antes da detecção. O pré-carregamento do HY-MT3 libera o Ideogram caso já esteja na GPU.
 
 Para aproveitar o OCR existente, selecione o tradutor na célula 1B, execute a inicialização e use 5A a 5C. A opção **retomar** mantém traduções já salvas. **Retraduzir capítulo** substitui também correções manuais. Pela CLI, use `manhwa resume jobs/123 --from-stage translate --translator hy-mt3 --translation-batch-size 20`.
 

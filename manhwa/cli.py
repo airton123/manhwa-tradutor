@@ -10,7 +10,7 @@ from pathlib import Path
 import requests
 from PIL import ImageFont
 from .api import PORTS
-from .core import process, FONT, request
+from .core import process, FONT, request, preload_translator
 from .paint import METHODS
 from .hymt import TRANSLATORS
 
@@ -73,7 +73,8 @@ def doctor(path, inpaint="ideogram", ocr_device="auto", detector_device="auto",t
     if translator!="openrouter" and checks["llm"]:
         try:
             info=request("translator-status",translator=translator)
-            print(f"Tradução · {translator} · {info['device']} · revisão OCR via OpenRouter")
+            state="carregado" if info.get("loaded") else "sob demanda"
+            print(f"Tradução · {translator} · {info['device']} · {state} · revisão OCR via OpenRouter")
         except (requests.RequestException,RuntimeError) as exc:
             print("Falha no diagnóstico do HY-MT3:",exc)
             checks["llm"]=False
@@ -117,7 +118,9 @@ def main():
     check.add_argument("--ocr-device",choices=["auto","cpu","gpu"],default="auto")
     check.add_argument("--detector-device",choices=["auto","cpu","gpu"],default="auto")
     sub.add_parser("update")
-    sub.add_parser("warmup").add_argument("--inpaint",choices=METHODS,default="ideogram")
+    warmup=sub.add_parser("warmup").add_mutually_exclusive_group()
+    warmup.add_argument("--inpaint",choices=METHODS,default="ideogram")
+    warmup.add_argument("--translator",choices=TRANSLATORS)
     listing=sub.add_parser("jobs")
     listing.add_argument("path",type=Path,nargs="?",default=Path("jobs"))
     listing.add_argument("--page",type=int)
@@ -151,6 +154,7 @@ def main():
     t.add_argument("--from",dest="lang",default="en")
     t.add_argument("--to",dest="target",default="pt-BR")
     t.add_argument("--translator",choices=TRANSLATORS,default="openrouter")
+    t.add_argument("--preload-translator",action="store_true")
     t.add_argument("--translation-batch-size",type=int,choices=range(1,101),metavar="1..100",default=20)
     t.add_argument("--width",type=int,default=1440)
     t.add_argument("--detector",choices=["hybrid","rtdetr","yolo"],default="hybrid")
@@ -180,6 +184,12 @@ def main():
     if args.cmd=="services":
         return services(args.action)
     if args.cmd=="warmup":
+        if args.translator:
+            try:
+                preload_translator(args.translator)
+            except (requests.RequestException,RuntimeError) as exc:
+                parser.error(str(exc))
+            return 0
         print(f"Preparando inpaint · {args.inpaint}",flush=True)
         result=request("warmup",method=args.inpaint)
         if result.get("method","ideogram") != args.inpaint:

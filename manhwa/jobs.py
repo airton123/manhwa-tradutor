@@ -4,6 +4,7 @@ import logging
 import re
 import time
 import zipfile
+import requests
 from collections import Counter
 from pathlib import Path
 
@@ -28,21 +29,28 @@ def translate(job, chapter, texts, show):
     by_id = {a["id"]:a for a in texts}
     todo = [row for row in items if by_id[row["id"]].get("retraduzir")
             or "traducao" not in by_id[row["id"]]]
-    if not todo:
-        return
     translator=chapter.get("translator","openrouter")
+    if not todo:
+        if translator!="openrouter" and chapter.get("inpaint")!="opencv":
+            # Uma correção manual pode precisar do Ideogram sem passar pela tradução.
+            try:
+                request("translator-release")
+            except (requests.RequestException,RuntimeError) as exc:
+                logging.warning("Não foi possível confirmar liberação do tradutor: %s",exc)
+        return
     limit=chapter.get("translation_batch_size",20)
     if not 1<=limit<=100:
         raise ValueError("Use lotes de tradução de 1 a 100 falas.")
     if translator!="openrouter":
         request("paint-release")
-        logging.info("Preparando %s. O primeiro download do HY-MT3 pode demorar.",translator)
+        logging.info("Tradutor local selecionado: %s",translator)
     try:
         translate_batches(job,chapter,texts,show,by_id,todo,translator,limit)
     finally:
         if translator!="openrouter":
-            request("translator-release")
-            logging.info("HY-MT3 descarregado antes do inpaint")
+            state=request("translator-release",keep_preloaded=chapter.get("inpaint")=="opencv")
+            logging.info("HY-MT3 descarregado antes do inpaint" if state["released"]
+                         else "HY-MT3 mantido na GPU para o próximo capítulo")
 
 
 def translate_batches(job,chapter,texts,show,by_id,todo,translator,limit):

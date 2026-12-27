@@ -11,7 +11,7 @@ from .cli import doctor
 
 def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upscale="lanczos",
             inpaint="ideogram",ocr_device="auto",ocr_batch_size=8,preload=True,detector_device="auto",
-            translator="openrouter",translation_batch_size=20):
+            translator="openrouter",translation_batch_size=20,preload_translator=False):
     path = Path(path)
     if path.suffix.lower() not in {".png",".jpg",".jpeg",".webp"}:
         raise ValueError("Escolha uma imagem individual para o teste.")
@@ -111,7 +111,7 @@ def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upsc
                            detector=detector,lang=lang,target=target,width=int(width),upscale=upscale,
                            inpaint=inpaint,ocr_device=ocr_device,ocr_batch_size=ocr_batch_size,
                            detector_device=detector_device,translator=translator,
-                           translation_batch_size=translation_batch_size)
+                           translation_batch_size=translation_batch_size,preload_translator=preload_translator)
     started=time.monotonic()
     try:
         status=process(args,show)

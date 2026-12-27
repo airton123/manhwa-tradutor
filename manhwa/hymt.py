@@ -107,13 +107,18 @@ def serve(fd,mode):
         for line in stream:
             try:
                 data = json.loads(line)
-                if data.get("probe"):
+                if data.get("probe") or data.get("warmup"):
                     import torch, transformers, accelerate
                     if mode=="hy-mt3":
                         import bitsandbytes
                     if not torch.cuda.is_available():
                         raise RuntimeError("CUDA indisponível para HY-MT3")
-                    result = dict(device=torch.cuda.get_device_name(0),model=MODEL,provider=mode)
+                    reused = engine is not None
+                    if data.get("warmup") and not reused:
+                        engine = load(mode)
+                    result = dict(device=torch.cuda.get_device_name(0),model=MODEL,provider=mode,
+                                  loaded=engine is not None,reused=reused,
+                                  vram_gib=round(torch.cuda.memory_allocated()/2**30,2))
                 else:
                     if engine is None:
                         engine = load(mode)
@@ -127,6 +132,7 @@ def serve(fd,mode):
 class Translator:
     def __init__(self,mode):
         self.mode=mode
+        self.preloaded=False
         self.sock,child=socket.socketpair()
         self.sock.settimeout(1700)
         self.stream=self.sock.makefile("rb")
@@ -167,21 +173,32 @@ def release():
 def run(operation,data):
     global _active
     if operation=="translator-release":
+        if (data.get("keep_preloaded") and _active is not None and _active.preloaded
+                and _active.process.poll() is None):
+            return {"released":False,"loaded":True}
         return release()
     mode=data["translator"]
     check(mode)
+    if _active is not None and _active.process.poll() is not None:
+        release()
     if operation=="translator-status":
+        if _active is not None and _active.mode==mode:
+            return _active.call({"probe":True})
         probe=Translator(mode)
         try:
             return probe.call({"probe":True})
         finally:
             probe.close()
-    if operation!="translate" or data["target"] not in TARGETS:
+    if operation!="translator-warmup" and (operation!="translate" or data["target"] not in TARGETS):
         raise ValueError("Operação ou destino não suportado pelo HY-MT3")
     if _active is None or _active.mode!=mode:
         release()
         _active=Translator(mode)
     try:
+        if operation=="translator-warmup":
+            info=_active.call({"warmup":True})
+            _active.preloaded=True
+            return info
         return _active.call({"items":data["items"],"target":data["target"]})
     except Exception:
         release()

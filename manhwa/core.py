@@ -243,9 +243,22 @@ def fingerprint(path):
     return digest.hexdigest()
 
 
+def preload_translator(translator):
+    if translator=="openrouter":
+        print("OpenRouter é remoto. Nenhum modelo local para carregar.")
+        return
+    print(f"Preparando {translator} · acompanhe o download em logs/llm.txt",flush=True)
+    request("paint-release")
+    info=request("translator-warmup",translator=translator)
+    state="já carregado" if info["reused"] else "carregado"
+    print(f"{translator} {state} · {info['device']} · {info['vram_gib']} GiB · {info['ms']/1000:.1f}s",flush=True)
+
+
 def process(args,show=quiet):
     from .jobs import finish
     start = time.monotonic()
+    if getattr(args,"preload_translator",False) and args.translator!="openrouter":
+        preload_translator(args.translator)
     job = args.work_dir
     job.mkdir(parents=True,exist_ok=True)
     chapter = dict(schema_version="1.1",origem=args.lang,destino=args.target,paginas=[],
