@@ -1,13 +1,13 @@
 # Manhwa Tradutor
 
-MVP para Google Colab com GPU. Converte uma imagem ou ZIP em CBZ para leitura vertical, com tradução de inglês para português brasileiro por padrão. **Versão experimental, sem testes de execução.** O [PRD](PRD.md) descreve também recursos planejados.
+MVP para Google Colab com GPU. Converte uma imagem ou ZIP em CBZ para leitura vertical, com tradução para português brasileiro. O notebook inicia em coreano e a CLI em inglês. **Versão experimental, sem testes de execução.** O [PRD](PRD.md) descreve também recursos planejados.
 
 ## Rodar no Colab
 
 1. [Abra o notebook diretamente no Colab](https://colab.research.google.com/github/airton123/manhwa-tradutor/blob/main/Colab.ipynb).
 2. Na seção Segredos, conceda acesso a `OPENROUTER_API_KEY`. Nos modos `ideogram` e `auto`, selecione uma GPU com suporte a BF16 e memória para o Ideogram 4.6 NF4 e libere `HF_TOKEN` para obter os pesos.
-3. Execute a instalação e a inicialização. Na célula 2, escolha o método de inpaint antes da inicialização. Configure os seletores da célula 3. Envie uma imagem para a célula 4 e confira o resultado antes de traduzir o capítulo na célula 5.
-4. Baixe o CBZ e os dados de revisão antes de encerrar a sessão. Os arquivos em /content são temporários. Pare os serviços na última célula.
+3. Execute 1A para preparar o pacote venv da versão ativa do Python e 1B para instalar ou atualizar. Na célula 2, escolha o método de inpaint antes de iniciar os serviços. Configure os seletores da célula 3. Envie uma imagem para a célula 4 e confira o resultado antes de traduzir o capítulo na célula 5.
+4. Baixe o CBZ e os dados de revisão antes de encerrar a sessão. Os arquivos em /content são temporários. Pare os serviços na célula 6.
 
 A primeira execução baixa modelos. A revisão ortográfica e a tradução enviam apenas texto ao OpenRouter. Essas chamadas podem gerar custos. O modo debug exibe as falas no terminal.
 
@@ -32,11 +32,11 @@ Para atualizar, pare os serviços, execute `manhwa update`, repita `bash install
 
 ## Escolher como apagar o texto
 
-Na célula 2, selecione o modo antes de iniciar os serviços. Para mudar de modo, execute a célula 2 novamente entre trabalhos. O notebook reinicia os serviços quando a escolha muda.
+O notebook seleciona `auto` inicialmente. Na célula 2, selecione o modo antes de iniciar os serviços. Para mudar de modo, execute a célula 2 novamente entre trabalhos. O notebook reinicia os serviços quando a escolha muda.
 
 | Modo | Funcionamento |
 |---|---|
-| `ideogram` (padrão) | Usa o Ideogram em todas as regiões sem cache. |
+| `ideogram` (padrão da CLI) | Usa o Ideogram em todas as regiões sem cache. |
 | `auto` | Analisa uma faixa de seis pixels ao redor da máscara e as cores internas. Se o fundo parece uniforme e a tinta se destaca, preenche a máscara com a cor mediana local. Se detectar textura, variações de cor, linhas cruzando a máscara ou tiver pouca evidência, usa o Ideogram. |
 | `opencv` | Usa o mesmo preenchimento sólido quando possível e OpenCV Telea nos outros casos. Não carrega o Ideogram. Pode borrar ilustrações e texturas. |
 
@@ -54,7 +54,7 @@ A CLI aceita `--inpaint` em `doctor`, `warmup`, `translate`, `resume`, `retry` e
 
 O modo `hybrid` combina os contornos de `midgramr/speech-bubble-seg-manhwa-v2` com as caixas do RT-DETR. O modo `yolo` procura balões e envia seus recortes ao OCR quando faltarem caixas de texto. Para textos fora dos balões, use `hybrid` ou `rtdetr`. Apenas os detectores locais fornecem coordenadas. Se a página estiver em coreano, selecione `ko` na origem antes de testar.
 
-Escolha a origem com `--from` (en, ko, ja, zh, es, fr, de, pt) e o destino com `--to` (pt-BR, en, es, fr, de, it). Por padrão, en → pt-BR. A troca de idioma de OCR pode exigir baixar novos pesos.
+Escolha a origem com `--from` (en, ko, ja, zh, es, fr, de, pt) e o destino com `--to` (pt-BR, en, es, fr, de, it). No notebook, ko → pt-BR. Na CLI, en → pt-BR. A troca de idioma de OCR pode exigir baixar novos pesos.
 
 O padrão `--upscale lanczos` ajusta a largura para 1440 px. Com `--upscale realesrgan`, páginas menores que a largura desejada passam primeiro pelo [Real-ESRGAN x2plus](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.1) em blocos na CPU. Essa opção pode ser lenta. O ajuste final preserva a proporção. Independentemente do modo, a API prepara cada recorte para os limites do Ideogram, retira as margens temporárias e restaura o tamanho original antes de aplicar a máscara.
 
