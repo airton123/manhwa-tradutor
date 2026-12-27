@@ -30,6 +30,26 @@ manhwa services stop
 
 Para atualizar, pare os serviços, execute `manhwa update`, repita `bash install.sh` e inicie os serviços. No notebook, basta parar e repetir as células desde a instalação. As modificações locais podem impedir o avanço direto do Git.
 
+## GPU para YOLO e RT-DETR
+
+Na célula 2, escolha `detector_device` independentemente do OCR. Na célula 3, escolha `hybrid`, `yolo` ou `rtdetr`. No modo híbrido, o dispositivo selecionado vale para os dois modelos.
+
+| Dispositivo | Comportamento |
+|---|---|
+| `auto` (padrão) | Tenta CUDA. Se o processo de GPU falhar, repete a faixa na CPU e continua nela até o fim da análise. |
+| `gpu` | Exige CUDA e informa o erro se a GPU não estiver disponível ou não comportar os modelos. |
+| `cpu` | Executa os detectores na CPU. |
+
+O diagnóstico confere a disponibilidade do PyTorch no dispositivo. O teste visual e `logs/detector.txt` mostram o dispositivo de inferência de cada modelo. O capítulo registra a escolha em `detector_device` e os dispositivos usados por faixa em `paginas[].deteccoes`. O processo dos modelos é encerrado ao concluir a análise ou em caso de erro, mantendo a API ativa. Para reduzir o uso simultâneo de VRAM, desmarque `precarregar_ideogram` na célula 2. O Real-ESRGAN segue na CPU.
+
+```bash
+manhwa doctor --detector-device auto --ocr-device auto
+manhwa translate capitulo.zip --from ko --detector hybrid --detector-device gpu --ocr-device auto --debug
+manhwa resume jobs/123 --detector-device cpu
+```
+
+Na retomada, mudar o dispositivo afeta apenas as páginas ainda não analisadas.
+
 ## OCR em GPU e lotes
 
 Selecione o dispositivo na célula 1B antes de instalar. O padrão `auto` tenta usar CUDA e, se necessário, repete o lote na CPU e mantém a CPU até terminar a análise. Use `gpu` para exigir GPU e receber um erro em vez de trocar para CPU. Com `cpu`, o instalador pula o pacote de GPU. Selecione o tamanho dos lotes na célula 3. Comece com 8 e reduza para 4 ou 1 se faltar memória.
@@ -93,7 +113,7 @@ Ao iniciar os serviços, a CLI cria `logs/` na raiz do projeto. Cada reinício a
 
 | Arquivo | Conteúdo |
 |---|---|
-| `logs/detector.txt` | Detecção e upscale, contagem de balões e textos |
+| `logs/detector.txt` | Dispositivo por detector, troca para CPU, detecção e upscale, contagem de balões e textos |
 | `logs/ocr.txt` | Dispositivo, IDs, leituras, confiança e troca para CPU |
 | `logs/inpaint.txt` | Carregamento, método de limpeza e dimensões do modelo quando disponíveis |
 | `logs/llm.txt` | Revisões, traduções, tentativas, código HTTP, provedor e uso quando informados |

@@ -171,6 +171,8 @@ def recover(args):
         src = args.input or Path(chapter["entrada"])
         if fingerprint(src)!=chapter["sha256"]:
             raise ValueError("O arquivo difere da entrada original.")
+        if args.detector_device:
+            chapter["detector_device"]=args.detector_device
         if args.ocr_device:
             chapter["ocr_device"]=args.ocr_device
         if args.ocr_batch_size:

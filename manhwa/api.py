@@ -5,7 +5,7 @@ import json
 from threading import Lock
 from fastapi import FastAPI, HTTPException
 
-ROUTES = {"detector": ["detect","upscale"],
+ROUTES = {"detector": ["detect","upscale","detector-status","detector-release"],
           "ocr": ["recognize","recognize-batch","ocr-status","ocr-release"],
           "paint": ["inpaint","warmup"],
           "llm": ["verify-ocr", "translate"]}
@@ -29,7 +29,7 @@ def redact(text):
 
 
 def summary(result):
-    keys = ("device","fallback","paddle","method","model_size","loaded","released",
+    keys = ("device","devices","torch","fallback","paddle","method","model_size","loaded","released",
             "status","text","confidence","reason","model","provider","attempts","usage")
     details = {k:result[k] for k in keys if k in result}
     for key in ("texts","bubbles"):
@@ -68,9 +68,9 @@ def call(operation: str, data: dict):
             elif operation == "upscale":
                 from .upscale import upscale
                 result = upscale(data)
-            elif operation == "detect":
-                from .detection import detect
-                result = detect(data)
+            elif service == "detector":
+                from .detection import run
+                result = run(operation,data)
             else:
                 from .ocr_service import run
                 result = run(operation,data)

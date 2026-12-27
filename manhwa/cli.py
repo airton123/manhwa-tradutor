@@ -67,8 +67,17 @@ def services(action):
         print(name,port,pid or "inativo")
 
 
-def doctor(path, inpaint="ideogram", ocr_device="auto"):
+def doctor(path, inpaint="ideogram", ocr_device="auto", detector_device="auto"):
     checks={name:bool(health(name)) for name in PORTS}
+    if checks["detector"]:
+        try:
+            result=request("detector-status",device=detector_device)
+            print(f"Detector · solicitado {detector_device} · disponível {result['device']} · PyTorch {result['torch']}",flush=True)
+            if result.get("fallback"):
+                print("AVISO · detector em CPU:",result["fallback"])
+        except (requests.RequestException,RuntimeError) as exc:
+            print("Falha no diagnóstico do detector:",exc)
+            checks["detector"]=False
     if checks["ocr"]:
         try:
             result=request("ocr-status",device=ocr_device)
@@ -97,6 +106,7 @@ def main():
     check.add_argument("--input",type=Path)
     check.add_argument("--inpaint",choices=METHODS,default="ideogram")
     check.add_argument("--ocr-device",choices=["auto","cpu","gpu"],default="auto")
+    check.add_argument("--detector-device",choices=["auto","cpu","gpu"],default="auto")
     sub.add_parser("update")
     sub.add_parser("warmup").add_argument("--inpaint",choices=METHODS,default="ideogram")
     listing=sub.add_parser("jobs")
@@ -111,6 +121,7 @@ def main():
         command.set_defaults(page=None, region=None, input=None, text=None, translations=None,
                              from_stage={"resume":"auto","retry":"translate","render":"render"}[action])
         if action=="resume":
+            command.add_argument("--detector-device",choices=["auto","cpu","gpu"])
             command.add_argument("--ocr-device",choices=["auto","cpu","gpu"])
             command.add_argument("--ocr-batch-size",type=int,choices=range(1,33),metavar="1..32")
             command.add_argument("--input",type=Path,help="ZIP ou imagem original movida")
@@ -129,6 +140,7 @@ def main():
     t.add_argument("--to",dest="target",default="pt-BR")
     t.add_argument("--width",type=int,default=1440)
     t.add_argument("--detector",choices=["hybrid","rtdetr","yolo"],default="hybrid")
+    t.add_argument("--detector-device",choices=["auto","cpu","gpu"],default="auto")
     t.add_argument("--upscale",choices=["lanczos","realesrgan"],default="lanczos")
     t.add_argument("--inpaint",choices=METHODS,default="ideogram")
     t.add_argument("--ocr-device",choices=["auto","cpu","gpu"],default="auto")
@@ -166,7 +178,7 @@ def main():
         if subprocess.check_output(["git","status","--porcelain"],cwd=ROOT):
             parser.error("Existem modificações locais.")
         return subprocess.call(["git","pull","--ff-only"],cwd=ROOT)
-    if not doctor(args.input,args.inpaint,args.ocr_device):
+    if not doctor(args.input,args.inpaint,args.ocr_device,args.detector_device):
         return 2
     if args.cmd=="doctor":
         return 0

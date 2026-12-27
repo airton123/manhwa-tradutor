@@ -73,12 +73,18 @@ def quiet(*args):
     pass
 
 
-def analyze(im, pid, lang, target, detector="hybrid", show=quiet, device="auto", batch_size=8):
+def analyze(im, pid, lang, target, detector="hybrid", show=quiet, device="auto", batch_size=8,
+            detector_device="auto"):
     bubbles, texts = [], []
+    detections = []
     for y in range(0, im.height, 1600):
         tile = im.crop((0,y,im.width,min(y+2048,im.height)))
         raw = encode(tile)
-        det = request("detect", image=raw, lang=lang, detector=detector)
+        det = request("detect", image=raw, lang=lang, detector=detector,device=detector_device,id=pid)
+        logging.info("Detector %s · y=%d · %s · %d ms",pid,y,det["devices"],det["ms"])
+        if det.get("fallback"):
+            logging.warning("Detector mudou para CPU: %s",det["fallback"])
+        detections.append(dict(y=y,devices=det["devices"],ms=det["ms"],fallback=det.get("fallback")))
         show("detect", tile, det)
         for items, kind in [(det["bubbles"],"bubble"),(det["texts"],"text_bubble")]:
             for item in items:
@@ -142,7 +148,7 @@ def analyze(im, pid, lang, target, detector="hybrid", show=quiet, device="auto",
             logging.warning("%s · %s", a["id"], a["aviso"])
         a.update(ocr=ocr,recorte=region,verificacao=verification,texto_para_traducao=chosen)
         show("verify-ocr",im.crop(region),dict(verification, aviso=a.get("aviso"), escolhido=chosen))
-    return dict(id=pid, baloes=bubbles, textos=texts, normalizada_px=im.size)
+    return dict(id=pid, baloes=bubbles, textos=texts, normalizada_px=im.size, deteccoes=detections)
 
 
 def layout(text,w,h):
@@ -243,7 +249,7 @@ def process(args,show=quiet):
     job = args.work_dir
     job.mkdir(parents=True,exist_ok=True)
     chapter = dict(schema_version="1.1",origem=args.lang,destino=args.target,paginas=[],
-                   ocr_device=args.ocr_device,ocr_batch_size=args.ocr_batch_size,
+                   detector_device=args.detector_device,ocr_device=args.ocr_device,ocr_batch_size=args.ocr_batch_size,
                    detector=args.detector,upscale=args.upscale,largura=args.width,inpaint=args.inpaint,
                    entrada=str(args.input.resolve()),sha256=fingerprint(args.input),analisando=True)
     save(job/"capitulo.json",chapter)
@@ -255,11 +261,12 @@ def analyze_pages(job,chapter,path,show=quiet):
     try:
         _analyze_pages(job,chapter,path,show)
     finally:
-        try:
-            request("ocr-release")
-            logging.info("OCR descarregado antes da etapa de inpaint")
-        except (RuntimeError,requests.RequestException) as exc:
-            logging.warning("Não foi possível confirmar liberação do OCR: %s",exc)
+        for service in ("detector","ocr"):
+            try:
+                request(service+"-release")
+                logging.info("%s descarregado antes da etapa de inpaint",service)
+            except (RuntimeError,requests.RequestException) as exc:
+                logging.warning("Não foi possível confirmar liberação de %s: %s",service,exc)
 
 
 def _analyze_pages(job,chapter,path,show):
@@ -278,7 +285,8 @@ def _analyze_pages(job,chapter,path,show):
         show("normalize",im,size)
         save_image(job/f"{pid}.png",im)
         page=analyze(im,pid,chapter["origem"],chapter["destino"],chapter["detector"],show,
-                     chapter.get("ocr_device","auto"),chapter.get("ocr_batch_size",8))
+                     chapter.get("ocr_device","auto"),chapter.get("ocr_batch_size",8),
+                     chapter.get("detector_device","auto"))
         page.update(original_px=size,arquivo=name)
         chapter["paginas"].append(page)
         save(job/"capitulo.json",chapter)
