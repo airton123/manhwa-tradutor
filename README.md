@@ -98,20 +98,24 @@ manhwa resume jobs/123 --ocr-device cpu --ocr-batch-size 4
 
 ## Escolher como apagar o texto
 
-O notebook seleciona `auto` inicialmente. Na célula 2, selecione o modo antes de iniciar os serviços. Para mudar de modo, execute a célula 2 novamente entre trabalhos. O notebook reinicia os serviços quando a escolha muda.
+O notebook seleciona `auto-lama` inicialmente. Para mudar de modo, execute a célula 2 novamente entre trabalhos. O notebook reinicia os serviços quando a escolha muda.
 
 | Modo | Funcionamento |
 |---|---|
+| `auto-lama` | Preenche fundos uniformes com a cor local e usa LaMa na GPU nas demais regiões. |
+| `lama` | Usa LaMa na GPU em cada recorte sem cache. |
 | `ideogram` (padrão da CLI) | Usa o Ideogram em todas as regiões sem cache. |
 | `auto` | Analisa uma faixa de seis pixels ao redor da máscara e as cores internas. Se o fundo parece uniforme e a tinta se destaca, preenche a máscara com a cor mediana local. Se detectar textura, variações de cor, linhas cruzando a máscara ou tiver pouca evidência, usa o Ideogram. |
 | `opencv` | Usa o mesmo preenchimento sólido quando possível e OpenCV Telea nos outros casos. Não carrega o Ideogram. Pode borrar ilustrações e texturas. |
 
-A seleção é uma estimativa por região. Desenhos monocromáticos podem se confundir com letras. Confira a célula 4, que indica `solid`, `opencv` ou `ideogram` e o tempo de cada limpeza. O modo automático carrega o Ideogram uma vez para manter o modelo disponível.
+A seleção é uma estimativa por região. Desenhos monocromáticos podem se confundir com letras. Confira a célula 4, que indica `solid`, `lama`, `opencv` ou `ideogram` e o tempo de cada limpeza.
+
+Os dois modos LaMa usam o [modelo público da OpenCV](https://huggingface.co/opencv/inpainting_lama) sem carregar Ideogram. A célula 2 baixa os pesos na primeira execução, verifica a integridade e mantém a sessão na GPU. O aquecimento exige convoluções em CUDA. Confira `cuda:0` e `CUDAExecutionProvider` na saída e as operações auxiliares em CPU em `logs/inpaint.txt`. Cada recorte entra no modelo em 512 × 512 e volta ao tamanho original. Apenas os pixels da máscara são substituídos. Com OpenRouter e LaMa, o inpaint dispensa HF_TOKEN.
 
 ```bash
-manhwa warmup --inpaint auto
-manhwa translate capitulo.zip --inpaint auto --debug
-manhwa render jobs/123 --page 15 --inpaint ideogram
+manhwa warmup --inpaint auto-lama
+manhwa translate capitulo.zip --inpaint auto-lama --debug
+manhwa render jobs/123 --page 15 --inpaint lama
 ```
 
 A CLI aceita `--inpaint` em `doctor`, `warmup`, `translate`, `resume`, `retry` e `render`. Na retomada, omitir a opção preserva o modo do capítulo. Para aplicar um modo a páginas já concluídas, use `render`. Os livros anteriores ficam intactos.

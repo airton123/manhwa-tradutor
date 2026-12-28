@@ -219,12 +219,15 @@ def clean_region(im,a,job,show=quiet,method="ideogram"):
     if method!="ideogram" and "method" not in result:
         raise RuntimeError("API antiga. Reinicie os serviços para selecionar o inpaint.")
     a["inpaint"] = dict(mode=method,method=used,ms=result["ms"],cache=False)
+    if result.get("device"):
+        a["inpaint"]["device"] = result["device"]
     clean = Image.open(io.BytesIO(base64.b64decode(result["image"]))).convert("RGB")
     if clean.size != crop.size:
         raise ValueError("Inpaint alterou as dimensões")
     patch = Image.composite(clean,crop,mask).crop(inside)
     save_image(cached,patch)
-    show("inpaint",clean,(crop,mask,result.get("model_size"),used,result["ms"]))
+    label = f"{used} · {result['device']}" if result.get("device") else used
+    show("inpaint",clean,(crop,mask,result.get("model_size"),label,result["ms"]))
     return patch, fitted
 
 
@@ -241,6 +244,15 @@ def fingerprint(path):
         for chunk in iter(lambda:stream.read(1024*1024),b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def preload_inpaint(method):
+    print(f"Preparando inpaint · {method}",flush=True)
+    result=request("warmup",method=method)
+    if result.get("method","ideogram") != method:
+        raise RuntimeError("Reinicie as APIs para ativar o novo método.")
+    device = f" · {result['device']} · {result['provider']}" if result.get("provider") else ""
+    print(f"{method} pronto em {result['ms']/1000:.1f}s{device}")
 
 
 def preload_translator(translator):

@@ -10,7 +10,7 @@ from pathlib import Path
 import requests
 from PIL import ImageFont
 from .api import PORTS
-from .core import process, FONT, request, preload_translator
+from .core import process, FONT, request, preload_translator, preload_inpaint
 from .paint import METHODS
 from .hymt import TRANSLATORS
 
@@ -190,11 +190,10 @@ def main():
             except (requests.RequestException,RuntimeError) as exc:
                 parser.error(str(exc))
             return 0
-        print(f"Preparando inpaint · {args.inpaint}",flush=True)
-        result=request("warmup",method=args.inpaint)
-        if result.get("method","ideogram") != args.inpaint:
-            parser.error("Reinicie as APIs para ativar o novo método.")
-        print(f"{args.inpaint} pronto em {result['ms']/1000:.1f}s")
+        try:
+            preload_inpaint(args.inpaint)
+        except (requests.RequestException,RuntimeError) as exc:
+            parser.error(str(exc))
         return 0
     if args.cmd=="update":
         if any(health(k) for k in PORTS):

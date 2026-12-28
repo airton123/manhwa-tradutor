@@ -34,6 +34,13 @@ if [[ "$ocr_device" != cpu ]] && ! install_ocr_gpu; then
 fi
 .venv-detector/bin/python -m pip install 'transformers>=4.48,<5' timm ultralytics spandrel
 .venv-paint/bin/python -m pip install opencv-python-headless 'git+https://github.com/ideogram-oss/ideogram4.6.git'
+paint_python=.venv-paint/bin/python
+cuda_major=$("$paint_python" -c 'import torch; print((torch.version.cuda or "12").split(".")[0])')
+case "$cuda_major" in
+  13) ort='onnxruntime-gpu>=1.27,<2' ;;
+  *)  ort='onnxruntime-gpu>=1.21,<1.27' ;;
+esac
+"$paint_python" -m pip install "$ort" huggingface_hub
 if [[ "$translator" == hy-mt3 || "$translator" == hy-mt3-16bit ]]; then
   python -m venv --system-site-packages .venv-hymt
   .venv-hymt/bin/python -m pip install -U 'transformers>=5.6.0,<6' 'accelerate>=1.6' 'bitsandbytes>=0.46' sentencepiece

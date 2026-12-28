@@ -7,6 +7,7 @@ from PIL import ImageDraw, ImageFont, Image
 from IPython.display import display
 from .core import process, request
 from .cli import doctor
+from .paint import LAMA_METHODS
 
 
 def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upscale="lanczos",
@@ -25,8 +26,9 @@ def preview(path, detector="hybrid", lang="en", target="pt-BR", width=1440, upsc
     print("Detector:",detector,"· idioma do OCR:",lang,"→",target)
     print("Arquivos do teste:", root)
     print("O teste envia somente textos ao OpenRouter e pode gerar cobrança.")
-    if (preload and translator=="openrouter") or inpaint=="opencv":
-        print(inpaint,"pronto em",request("warmup",method=inpaint)["ms"],"ms")
+    if (preload and translator=="openrouter") or inpaint=="opencv" or inpaint in LAMA_METHODS:
+        state = request("warmup",method=inpaint)
+        print(inpaint,state.get("device",""),"pronto em",state["ms"],"ms")
     seen = set()
 
     def picture(image):

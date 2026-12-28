@@ -17,7 +17,8 @@ DEFAULT_PROMPT = (
 DEFAULT_NUM_STEPS = 12
 DEFAULT_SEED = 42
 MASK_THRESHOLD = 127
-METHODS = ("ideogram", "auto", "opencv")
+LAMA_METHODS = ("lama", "auto-lama")
+METHODS = ("ideogram", "auto", "opencv", *LAMA_METHODS)
 
 _PIPELINE: Any = None
 _LOADED_REPO: str | None = None
@@ -106,6 +107,10 @@ def release():
 def warmup(method):
     if method not in METHODS:
         raise ValueError("Método de inpaint desconhecido")
+    if method in LAMA_METHODS:
+        from . import lama
+        lama.load()
+        return {"loaded": True, "method": method, **lama.INFO}
     if method in ("auto", "opencv"):
         import cv2
     if method in ("ideogram", "auto"):
@@ -162,6 +167,8 @@ def fast_cleanup(original, mask, method):
             return Image.fromarray(filled), "solid"
     if method == "auto":
         return None, "ideogram"
+    if method == "auto-lama":
+        return None, "lama"
     if not rim.any():
         raise ValueError("Máscara sem contexto para o OpenCV")
     restored = cv2.inpaint(pixels,flags,3,cv2.INPAINT_TELEA)
@@ -169,7 +176,7 @@ def fast_cleanup(original, mask, method):
 
 
 def inpaint(data: dict[str, Any]) -> dict[str, Any]:
-    """Remove texto nas regioes brancas da mascara usando Ideogram 4.6 NF4.
+    """Remove texto nas regioes brancas da mascara usando o metodo escolhido.
 
     Entrada:
         data: dict com chaves obrigatorias:
@@ -206,7 +213,7 @@ def inpaint(data: dict[str, Any]) -> dict[str, Any]:
     )
 
     if binary_mask.getbbox() is None:
-        return {"image": _encode_png_base64(original)}
+        return {"image": _encode_png_base64(original), "method": "empty"}
 
     prompt = data.get("prompt") or DEFAULT_PROMPT
     if not isinstance(prompt, str) or not prompt.strip():
@@ -222,13 +229,20 @@ def inpaint(data: dict[str, Any]) -> dict[str, Any]:
     has_alpha = original.mode in ("RGBA", "LA")
     alpha_channel = original.convert("RGBA").getchannel("A") if has_alpha else None
     original_rgb = original.convert("RGB")
-    if method != "ideogram":
+    if method not in ("ideogram", "lama"):
         fast,used = fast_cleanup(original_rgb,binary_mask,method)
         if fast is not None:
             output = Image.composite(fast, original_rgb, binary_mask)
             if alpha_channel is not None:
                 output.putalpha(alpha_channel)
             return {"image": _encode_png_base64(output), "method": used}
+    if method in LAMA_METHODS:
+        from . import lama
+        restored = lama.restore(original_rgb, binary_mask)
+        output = Image.composite(restored, original_rgb, binary_mask)
+        if alpha_channel is not None:
+            output.putalpha(alpha_channel)
+        return {"image": _encode_png_base64(output), "method": "lama", **lama.INFO}
     reference, inner = prepare_reference(original_rgb)
 
     import torch
