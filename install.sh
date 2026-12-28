@@ -40,7 +40,7 @@ case "$cuda_major" in
   13) ort='onnxruntime-gpu>=1.27,<2' ;;
   *)  ort='onnxruntime-gpu>=1.21,<1.27' ;;
 esac
-"$paint_python" -m pip install "$ort" huggingface_hub
+"$paint_python" -m pip install "$ort" 'onnx>=1.19,<2' huggingface_hub
 if [[ "$translator" == hy-mt3 || "$translator" == hy-mt3-16bit ]]; then
   python -m venv --system-site-packages .venv-hymt
   .venv-hymt/bin/python -m pip install -U 'transformers>=5.6.0,<6' 'accelerate>=1.6' 'bitsandbytes>=0.46' sentencepiece

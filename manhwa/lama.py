@@ -18,6 +18,52 @@ CUDA = "CUDAExecutionProvider"
 INFO = dict(model=MODEL, model_size=SIZE, device="cuda:0", provider=CUDA)
 
 
+def _prepare_weights(path, folder):
+    """Resolve pesos constantes antes de entregar o grafo ao provedor CUDA."""
+    import onnx
+    from onnx import numpy_helper
+    from onnx.reference import ReferenceEvaluator
+
+    model = onnx.load(path)
+    graph = model.graph
+    constants = {t.name: t for t in graph.initializer}
+    for node in graph.node:
+        if node.op_type == "Constant":
+            for attr in node.attribute:
+                if attr.name == "value":
+                    constants[node.output[0]] = attr.t
+
+    keep = []
+    consumed = set()
+    count = 0
+    for node in graph.node:
+        if node.op_type != "DequantizeLinear" or not all(k in constants for k in node.input if k):
+            keep.append(node)
+            continue
+        feeds = {k: numpy_helper.to_array(constants[k]) for k in node.input if k}
+        # A referência ONNX aplica escala, ponto zero e eixo por canal do arquivo.
+        weight, = ReferenceEvaluator(node).run(None, feeds)
+        graph.initializer.append(numpy_helper.from_array(weight, name=node.output[0]))
+        consumed.update(feeds)
+        count += 1
+
+    if not count:
+        return path
+    # Preserve escalas e pesos compartilhados por operações que continuam no grafo.
+    used = {k for node in keep for k in node.input}
+    used.update(v.name for v in (*graph.input, *graph.output))
+    unused = consumed - used
+    for i in reversed(range(len(graph.initializer))):
+        if graph.initializer[i].name in unused:
+            del graph.initializer[i]
+    del graph.node[:]
+    graph.node.extend(keep)
+    prepared = Path(folder) / "lama.onnx"
+    onnx.save(model, str(prepared))
+    logging.getLogger("manhwa.api").info("LaMa · %d operações DequantizeLinear pré-calculadas", count)
+    return str(prepared)
+
+
 def _infer(session, image, mask):
     bgr = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
     blob = cv2.dnn.blobFromImage(bgr, 0.00392, SIZE)
@@ -49,6 +95,7 @@ def load():
         raise RuntimeError("O SHA-256 do modelo LaMa difere da versão esperada.")
 
     with tempfile.TemporaryDirectory() as folder:
+        path = _prepare_weights(path, folder)
         options = ort.SessionOptions()
         options.enable_profiling = True
         options.profile_file_prefix = str(Path(folder) / "lama")
