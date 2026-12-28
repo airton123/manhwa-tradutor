@@ -22,11 +22,38 @@ def encode(im):
     return base64.b64encode(buf.getvalue()).decode()
 
 
+def _oom_kills():
+    try:
+        events = Path("/sys/fs/cgroup/memory.events").read_text().splitlines()
+        return int(dict(line.split() for line in events)["oom_kill"])
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def _paint_failure(url, before):
+    after = _oom_kills()
+    try:
+        live = requests.get(url + "/health", timeout=2).ok
+    except requests.RequestException:
+        live = False
+    status = "A API responde ao diagnóstico." if live else "A API de inpaint não responde."
+    if before is not None and after is not None and after > before:
+        status += " O ambiente encerrou processo por falta de RAM durante a chamada."
+    return status + " Consulte logs/inpaint.txt antes de repetir a célula 2."
+
+
 def request(op, **data):
-    port = next(PORTS[k] for k, ops in ROUTES.items() if op in ops)
+    service = next(k for k, ops in ROUTES.items() if op in ops)
+    url = f"http://127.0.0.1:{PORTS[service]}"
+    before = _oom_kills() if service == "paint" else None
     start = time.monotonic()
     logging.getLogger(__name__).debug("Iniciando %s %s", op, data.get("id", ""))
-    response = requests.post(f"http://127.0.0.1:{port}/v1/{op}", json=data, timeout=(5, 1800))
+    try:
+        response = requests.post(f"{url}/v1/{op}", json=data, timeout=(5, 1800))
+    except requests.ConnectionError as exc:
+        if service != "paint":
+            raise
+        raise RuntimeError(f"{op} · {exc} · {_paint_failure(url, before)}") from None
     if not response.ok:
         raise RuntimeError(f"{op}: {response.text[:600]}")
     result = response.json()

@@ -3,6 +3,9 @@ from __future__ import annotations
 import base64
 import binascii
 import io
+import logging
+import sys
+from pathlib import Path
 from typing import Any
 
 from PIL import Image
@@ -22,6 +25,20 @@ METHODS = ("ideogram", "auto", "opencv", *LAMA_METHODS)
 
 _PIPELINE: Any = None
 _LOADED_REPO: str | None = None
+log = logging.getLogger("manhwa.api")
+
+
+def _log_memory(torch, stage):
+    free, total = torch.cuda.mem_get_info()
+    try:
+        group = Path("/sys/fs/cgroup")
+        current = int((group / "memory.current").read_text())
+        limit = int((group / "memory.max").read_text())
+        ram = f"{current / 2**30:.1f}/{limit / 2**30:.1f} GiB usados"
+    except (OSError, ValueError):
+        ram = "limite indisponível"
+    log.info("Ideogram · %s · %s · VRAM livre %.1f/%.1f GiB · RAM do ambiente %s",
+             stage, torch.cuda.get_device_name(), free / 2**30, total / 2**30, ram)
 
 
 def _decode_png_base64(value: Any, field_name: str) -> Image.Image:
@@ -60,6 +77,10 @@ def _load_pipeline(weights_repo: str = DEFAULT_WEIGHTS_REPO) -> Any:
     if _PIPELINE is not None and _LOADED_REPO == weights_repo:
         return _PIPELINE
 
+    lama = sys.modules.get(f"{__package__}.lama")
+    if lama is not None:
+        lama.load.cache_clear()
+    log.info("Ideogram · importando PyTorch e ideogram4")
     import torch
     from ideogram4 import Ideogram4_6Pipeline, Ideogram4_6PipelineConfig
 
@@ -69,12 +90,14 @@ def _load_pipeline(weights_repo: str = DEFAULT_WEIGHTS_REPO) -> Any:
     config = Ideogram4_6PipelineConfig()
     config.weights_repo = weights_repo
 
+    _log_memory(torch, "iniciando from_pretrained")
     _PIPELINE = Ideogram4_6Pipeline.from_pretrained(
         config=config,
         device="cuda",
         dtype=torch.bfloat16,
     )
     _LOADED_REPO = weights_repo
+    _log_memory(torch, "pesos carregados")
     return _PIPELINE
 
 
@@ -108,6 +131,7 @@ def warmup(method):
     if method not in METHODS:
         raise ValueError("Método de inpaint desconhecido")
     if method in LAMA_METHODS:
+        release()
         from . import lama
         lama.load()
         return {"loaded": True, "method": method, **lama.INFO}
@@ -237,6 +261,7 @@ def inpaint(data: dict[str, Any]) -> dict[str, Any]:
                 output.putalpha(alpha_channel)
             return {"image": _encode_png_base64(output), "method": used}
     if method in LAMA_METHODS:
+        release()
         from . import lama
         restored = lama.restore(original_rgb, binary_mask)
         output = Image.composite(restored, original_rgb, binary_mask)

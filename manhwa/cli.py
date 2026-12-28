@@ -39,6 +39,8 @@ def services(action):
         logfile = logs / ("inpaint.txt" if name=="paint" else f"{name}.txt")
         if action == "start" and not pid:
             env = dict(os.environ, MANHWA_SERVICE=name, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
+            if name == "paint":
+                env["PYTHONFAULTHANDLER"] = "1"
             if name != "llm":
                 env.pop("OPENROUTER_API_KEY", None)
             if name not in ("paint","llm"):
